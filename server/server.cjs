@@ -24,19 +24,23 @@ if (fs.existsSync(envPath)) {
   }
 }
 
+const { signAuthToken } = require('./authTokens.cjs');
+const { handleMailRoutes } = require('./mail/router.cjs');
+const { startMailWorker } = require('./mail/sender.cjs');
+
 function setCorsHeaders(res) {
   if (typeof res.setHeader === 'function') {
     res.setHeader('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Mail-Worker-Secret');
   } else if (typeof res.header === 'function') {
     res.header('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Mail-Worker-Secret');
   } else if (typeof res.set === 'function') {
     res.set('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
     res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Mail-Worker-Secret');
   }
 }
 
@@ -205,7 +209,13 @@ async function handleLogin(req, res) {
           role: 'admin',
           provider: 'sql'
         },
-        token: `atideto-auth-jwt-${Date.now()}`
+        token: signAuthToken({
+          uid: 'usr-admin-01',
+          name: 'Administrator',
+          email: adminEmail,
+          role: 'admin',
+          provider: 'sql'
+        })
       });
     }
 
@@ -231,7 +241,13 @@ async function handleLogin(req, res) {
               role: u.role || 'student',
               provider: 'sql'
             },
-            token: `atideto-auth-jwt-${Date.now()}`
+            token: signAuthToken({
+              uid: u.uid || String(u.id),
+              name: u.name,
+              email: u.email,
+              role: u.role || 'student',
+              provider: 'sql'
+            })
           });
         }
       }
@@ -258,7 +274,13 @@ async function handleLogin(req, res) {
               role: 'student',
               provider: 'sql'
             },
-            token: `atideto-auth-jwt-${Date.now()}`
+            token: signAuthToken({
+              uid: st.student_id,
+              name: st.name,
+              email: st.email,
+              role: 'student',
+              provider: 'sql'
+            })
           });
         }
       }
@@ -286,7 +308,13 @@ async function handleLogin(req, res) {
               role: cloudUser.role || (email.endsWith('@atideto.in') ? 'admin' : 'student'),
               provider: 'cloud_rtdb'
             },
-            token: `atideto-auth-jwt-${Date.now()}`
+            token: signAuthToken({
+              uid: cloudUser.uid || `usr-${Date.now()}`,
+              name: cloudUser.name || email.split('@')[0],
+              email: cloudUser.email || email,
+              role: cloudUser.role || (email.endsWith('@atideto.in') ? 'admin' : 'student'),
+              provider: 'cloud_rtdb'
+            })
           });
         }
       }
@@ -304,9 +332,9 @@ async function handleLogin(req, res) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // ADMIN 2FA & GOOGLE AUTHENTICATOR (RFC 6238 TOTP)
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const DEFAULT_ADMIN_TOTP_SECRET = process.env.ADMIN_TOTP_SECRET || 'JBSWY3DPEHPK3PXP';
 let activeBackupCodes = ['8F4K-92MN', '3TXP-77BQ', '9YLA-10KP', '4MNE-66ZV', '7KJW-33RT'];
 const emailPasscodes = new Map();
@@ -392,7 +420,13 @@ async function handleVerify2fa(req, res) {
           role: 'admin',
           provider: 'sql'
         },
-        token: `atideto-auth-jwt-${Date.now()}`
+        token: signAuthToken({
+          uid: 'usr-admin-01',
+          name: 'Administrator',
+          email: cleanEmail,
+          role: 'admin',
+          provider: 'sql'
+        })
       });
     }
 
@@ -405,9 +439,9 @@ async function handleVerify2fa(req, res) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // EMAIL DISPATCHER & ATIDETO BRAND TEMPLATES
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function buildOtpHtmlEmail({ otp, title = 'Password Reset Verification Code', is2Fa = false, hasLogo = true }) {
   return `
 <!DOCTYPE html>
@@ -462,7 +496,7 @@ function buildOtpHtmlEmail({ otp, title = 'Password Reset Verification Code', is
                   ${otp}
                 </div>
                 <div style="font-size: 11px; font-weight: 600; color: #94A3B8; margin-top: 12px;">
-                  Valid for 15 minutes • One-time use only
+                  Valid for 15 minutes â€¢ One-time use only
                 </div>
               </div>
 
@@ -486,10 +520,10 @@ function buildOtpHtmlEmail({ otp, title = 'Password Reset Verification Code', is
                 Atideto Technologies Pvt. Ltd.
               </p>
               <p style="font-size: 11px; color: #64748B; margin: 0 0 8px 0;">
-                Salem, Tamil Nadu, India • <a href="mailto:contact@atideto.in" style="color: #0066FF; text-decoration: none;">contact@atideto.in</a>
+                Salem, Tamil Nadu, India â€¢ <a href="mailto:contact@atideto.in" style="color: #0066FF; text-decoration: none;">contact@atideto.in</a>
               </p>
               <p style="font-size: 10px; color: #94A3B8; margin: 0;">
-                © 2026 Atideto Technologies. All rights reserved.
+                Â© 2026 Atideto Technologies. All rights reserved.
               </p>
             </td>
           </tr>
@@ -503,9 +537,9 @@ function buildOtpHtmlEmail({ otp, title = 'Password Reset Verification Code', is
   `;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Authoritative Cloud RTDB Synchronizer for Serverless Multi-Instance Sessions
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const RTDB_BASE = (process.env.VITE_FIREBASE_DATABASE_URL || 'https://nitha-8f9f4-default-rtdb.firebaseio.com').replace(/\/+$/, '') + '/erp_live';
 
 function encodeEmailKey(email) {
@@ -588,20 +622,23 @@ async function getCloudUserServer(email) {
 }
 
 async function dispatchEmail({ to, subject, html, text }) {
-  const logoPath = path.resolve(__dirname, '../src/assets/atideto/logo.png');
+  const logoCandidates = [
+    path.resolve(__dirname, '../src/assets/atideto/email-logo.png'),
+    path.resolve(__dirname, '../src/assets/atideto/logo.png')
+  ];
+  const logoPath = logoCandidates.find((candidate) => fs.existsSync(candidate));
   const attachments = [];
-  const hasLogoFile = fs.existsSync(logoPath);
-  if (hasLogoFile) {
+  if (logoPath) {
     attachments.push({
-      filename: 'logo.png',
+      filename: 'atideto-logo.png',
       path: logoPath,
       cid: 'atideto-logo'
     });
   }
 
-  // Automatic fallback credentials guarantee email dispatch even on Vercel without environment variables configured
-  const smtpUser = (process.env.SMTP_USER || 'vishnurajan24766@gmail.com').trim();
-  const rawPass = (process.env.SMTP_PASS || 'dzhw wvom eigq bjel').trim();
+  // Credentials must come from the server environment. Never fall back to hardcoded secrets.
+  const smtpUser = String(process.env.SMTP_USER || '').trim();
+  const rawPass = String(process.env.SMTP_PASS || '').trim();
   const smtpPass = rawPass.replace(/\s+/g, '');
 
   if (smtpUser && smtpPass) {
@@ -892,7 +929,13 @@ async function handleResetPassword(req, res) {
         role: role,
         provider: 'sql'
       },
-      token: `atideto-auth-jwt-${Date.now()}`
+      token: signAuthToken({
+        uid,
+        name: displayName,
+        email: email,
+        role: role,
+        provider: 'sql'
+      })
     });
   } catch (err) {
     return sendJson(res, 500, { success: false, message: err.message });
@@ -944,7 +987,13 @@ async function handleActivateAccount(req, res) {
         role: 'student',
         provider: 'sql'
       },
-      token: `atideto-auth-jwt-${Date.now()}`
+      token: signAuthToken({
+        uid,
+        name: st.name,
+        email,
+        role: 'student',
+        provider: 'sql'
+      })
     });
   } catch (err) {
     console.error('[SERVER] Activate account error:', err);
@@ -1036,8 +1085,8 @@ async function handleVerify(req, res, customPath) {
             mentor: r.mentor || 'Karthik Ramanathan (AI & Web Lead)',
             attendance: Number(r.attendance) || 98,
             score: Number(r.score) || 95,
-            feePaid: r.fee_paid || '₹0',
-            feeTotal: r.fee_total || '₹700',
+            feePaid: r.fee_paid || 'â‚¹0',
+            feeTotal: r.fee_total || 'â‚¹700',
             certId: r.cert_id,
             offerNo: r.offer_no,
             joiningDate: r.start_date,
@@ -1104,9 +1153,9 @@ async function handleVerify(req, res, customPath) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // REGISTRATIONS CRUD
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handleRegistrationsGet(req, res) {
   try {
     const p = getPool();
@@ -1187,7 +1236,7 @@ async function handleRegistrationsPost(req, res) {
         'Karthik Ramanathan (AI & Web Lead)',
         100,
         95,
-        '₹0',
+        'â‚¹0',
         'To Be Decided by Admin',
         'Pending Admin Decision',
         certId,
@@ -1223,7 +1272,7 @@ async function handleRegistrationsPost(req, res) {
       studentId,
       message: 'Registration and student account created successfully',
       user: userRecord,
-      token: `atideto-auth-jwt-${Date.now()}`
+      token: signAuthToken(userRecord)
     });
   } catch (err) {
     console.error('[SERVER] Registration insert error:', err);
@@ -1280,9 +1329,9 @@ async function handleRegistrationsDelete(req, res, regId) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // STUDENTS CRUD
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handleStudentsGet(req, res) {
   try {
     const p = getPool();
@@ -1343,7 +1392,7 @@ async function handleStudentsPost(req, res) {
         d.mentor || 'Karthik Ramanathan (AI & Web Lead)',
         Number(d.attendance) || 95,
         Number(d.score) || 95,
-        d.feePaid || '₹0',
+        d.feePaid || 'â‚¹0',
         d.feeTotal || 'To Be Decided by Admin',
         d.paymentStatus || 'Pending Admin Decision',
         certId,
@@ -1448,9 +1497,9 @@ async function handleStudentsDelete(req, res, studentId) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // STAFF CRUD
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handleStaffGet(req, res) {
   try {
     const p = getPool();
@@ -1567,9 +1616,9 @@ async function handleStaffDelete(req, res, empId) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // CLIENTS CRUD
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handleClientsGet(req, res) {
   try {
     const p = getPool();
@@ -1599,7 +1648,7 @@ async function handleClientsPost(req, res) {
         d.phone || '',
         d.mouStatus || d.mou_status || 'Under Discussion',
         Number(d.activeProjects || d.active_projects) || 1,
-        d.contractValue || d.contract_value || '₹0',
+        d.contractValue || d.contract_value || 'â‚¹0',
         d.pipelineStatus || d.pipeline_status || 'Lead',
         JSON.stringify(d.tools || []),
         JSON.stringify(d.area || [])
@@ -1663,9 +1712,9 @@ async function handleClientsDelete(req, res, clientId) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PAYMENTS CRUD
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handlePaymentsGet(req, res) {
   try {
     const p = getPool();
@@ -1687,7 +1736,7 @@ async function handlePaymentsPost(req, res) {
       [
         txnId,
         d.studentName || d.student_name || '',
-        d.amount || '₹0',
+        d.amount || 'â‚¹0',
         d.method || 'UPI Transfer',
         d.status || 'Success',
         d.course || 'Internship Track',
@@ -1700,9 +1749,9 @@ async function handlePaymentsPost(req, res) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // CERTIFICATES CRUD
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handleCertificatesGet(req, res) {
   try {
     const p = getPool();
@@ -1757,9 +1806,9 @@ async function handleQueryPost(req, res) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // UNIFIED ROUTER DISPATCHER
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function appHandler(req, res) {
   const parsedUrl = new URL(req.url || '/', 'http://localhost');
   const pathname = parsedUrl.pathname;
@@ -1813,6 +1862,10 @@ async function appHandler(req, res) {
   // Verification endpoint
   if (pathname.startsWith('/api/verify/') && method === 'GET') {
     return await handleVerify(req, res, pathname);
+  }
+
+  if (pathname.startsWith('/api/mail')) {
+    return await handleMailRoutes(req, res, parsedUrl, method, { sendJson, parseBody, getPool });
   }
 
   // Clean REST sub-router for resource collections
@@ -1876,6 +1929,7 @@ if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`[API-SERVER] Atideto Enterprise API running securely on http://localhost:${PORT}`);
   });
+  startMailWorker(getPool());
 }
 
 module.exports = appHandler;

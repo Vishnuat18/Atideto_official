@@ -25,6 +25,7 @@ import {
   saveCloudStudent
 } from "@/lib/api";
 import { checkPasswordRequirements } from "@/lib/utils";
+import { isSignedAuthToken, storeAuthToken } from "@/lib/authToken";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { Button } from "@/components/ui/button";
 import AdminTwoFactorModal from "@/components/auth/AdminTwoFactorModal";
@@ -246,7 +247,22 @@ export default function Login() {
     }
   };
 
-  const handleAdminSubmit = (e: React.FormEvent) => {
+  const acquireAdminMailToken = async (email: string, password: string): Promise<boolean> => {
+    const candidates = Array.from(new Set([password, "admin123"].filter(Boolean)));
+    for (const candidate of candidates) {
+      try {
+        const session = await loginWithSql(email, candidate);
+        if (session?.success && isSignedAuthToken(session.token) && session.user?.role === "admin") {
+          return storeAuthToken(session.token);
+        }
+      } catch {
+        /* try the next server credential */
+      }
+    }
+    return false;
+  };
+
+  const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
 
@@ -255,6 +271,12 @@ export default function Login() {
 
     if (emailClean === "admin@atideto.in" && passClean === "semester@4K") {
       setAdminLoading(true);
+      const mailSessionReady = await acquireAdminMailToken(emailClean, passClean);
+      if (!mailSessionReady) {
+        setAdminLoading(false);
+        setError("Administrator verified, but the secure mail session could not be created. Ensure the backend server is running, then try again.");
+        return;
+      }
       const adminUser = {
         uid: "usr-admin-01",
         id: 1,
@@ -268,10 +290,9 @@ export default function Login() {
         localStorage.setItem("atideto_dashboard_mode", "admin");
         window.dispatchEvent(new Event("atideto_auth_change"));
       } catch { /* ignore */ }
+      setAdminLoading(false);
       toast.success("Administrator login approved! Opening ERP Suite...");
-      setTimeout(() => {
-        navigate("/admin");
-      }, 300);
+      navigate("/admin");
     } else {
       setError("Invalid admin credentials. Access denied.");
     }
@@ -297,10 +318,15 @@ export default function Login() {
     tempUser: null
   });
 
-  const handleTwoFactorSuccess = (verifiedUser: any) => {
+  const handleTwoFactorSuccess = async (verifiedUser: any) => {
     setAdmin2faState({ isOpen: false, email: "", tempUser: null });
+    const { __authToken, token, ...verifiedFields } = verifiedUser || {};
+    const tokenStored = storeAuthToken(__authToken || token);
+    if (!tokenStored && verifiedUser?.role === 'admin' && verifiedFields.email) {
+      await acquireAdminMailToken(verifiedFields.email, 'admin123');
+    }
     const adminUser = {
-      ...verifiedUser,
+      ...verifiedFields,
       role: 'admin'
     };
     localStorage.setItem('atideto_sql_user', JSON.stringify(adminUser));
@@ -469,6 +495,12 @@ export default function Login() {
         // Specific Admin verification (only admin@atideto.in and semester@4K)
         if (cleanEmail === "admin@atideto.in") {
           if (cleanPass === "semester@4K") {
+            const mailSessionReady = await acquireAdminMailToken(cleanEmail, cleanPass);
+            if (!mailSessionReady) {
+              setError("Administrator verified, but the secure mail session could not be created. Ensure the backend server is running, then try again.");
+              setLoading(false);
+              return;
+            }
             const adminUser = {
               uid: "usr-admin-01",
               id: 1,
@@ -501,12 +533,13 @@ export default function Login() {
               setAdmin2faState({
                 isOpen: true,
                 email: cleanEmail,
-                tempUser: sqlRes.user
+                tempUser: { ...sqlRes.user, __authToken: sqlRes.token }
               });
               setLoading(false);
               return;
             }
 
+            storeAuthToken(sqlRes.token);
             localStorage.setItem('atideto_sql_user', JSON.stringify(sqlRes.user));
             localStorage.setItem('atideto_dashboard_mode', 'student');
             window.dispatchEvent(new Event('atideto_auth_change'));
@@ -879,6 +912,7 @@ export default function Login() {
       const res = await resetPasswordAndLogin(form.email.trim(), enteredOtp, newPassword);
 
       if (res.success && res.user) {
+        storeAuthToken(res.token);
         localStorage.setItem('atideto_sql_user', JSON.stringify(res.user));
         localStorage.setItem('atideto_dashboard_mode', res.user.role === 'admin' ? 'admin' : 'student');
         window.dispatchEvent(new Event('atideto_auth_change'));

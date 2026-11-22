@@ -123,11 +123,190 @@ export function getQrFormUrl(qrId: string): string {
 }
 
 /* ------------------------------------------------------------------ */
+/* Seed Campaigns & Submissions (Offline & Default Mirror)             */
+/* ------------------------------------------------------------------ */
+
+export const CSE_CAMPAIGN_ID = 'mahendra-college-of-engineer-mw2bjeet-822pw';
+
+export const SEED_QR_CAMPAIGNS: QrCampaign[] = [
+  {
+    id: CSE_CAMPAIGN_ID,
+    collegeName: 'Mahendra College of Engineering',
+    label: "CSE Department Intern's",
+    amount: 1000,
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    duration: '30 Days',
+    createdAt: '2026-09-28T09:00:00.000Z',
+    submissionCount: 6,
+    active: true
+  }
+];
+
+export const SEED_CSE_SUBMISSIONS: QrSubmission[] = [
+  {
+    id: 'sub-621523104143',
+    studentId: '621523104143',
+    qrId: CSE_CAMPAIGN_ID,
+    fullName: 'SARAVANAN M',
+    gender: 'Male',
+    email: 'saravananmanigandan8@gmail.com',
+    countryCode: '+91',
+    phone: '+91 8124852751',
+    collegeName: 'Mahendra College of Engineering',
+    degree: 'B.E',
+    department: 'Computer Science and Engineering',
+    registerNo: '621523104143',
+    academicBatch: '2023 - 2027',
+    domain: 'Full Stack Development (Python)',
+    mode: 'Industrial Hybrid',
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    duration: '30 Days',
+    amount: 1000,
+    attendancePct: 100,
+    submittedAt: '2026-09-28T10:05:00.000Z',
+    imported: false
+  },
+  {
+    id: 'sub-621523104129',
+    studentId: '621523104129',
+    qrId: CSE_CAMPAIGN_ID,
+    fullName: 'RITHICK S',
+    gender: 'Male',
+    email: 'rithickroshan2005s@gmail.com',
+    countryCode: '+91',
+    phone: '+91 7200691128',
+    collegeName: 'Mahendra College of Engineering',
+    degree: 'B.E',
+    department: 'Computer Science and Engineering',
+    registerNo: '621523104129',
+    academicBatch: '2023 - 2027',
+    domain: 'Full Stack Development (MERN Stack)',
+    mode: 'Industrial Hybrid',
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    duration: '30 Days',
+    amount: 1000,
+    attendancePct: 100,
+    submittedAt: '2026-09-28T10:06:00.000Z',
+    imported: false
+  },
+  {
+    id: 'sub-621523104157',
+    studentId: '621523104157',
+    qrId: CSE_CAMPAIGN_ID,
+    fullName: 'SRISANTH M',
+    gender: 'Male',
+    email: 'srisathabi@gmail.com',
+    countryCode: '+91',
+    phone: '+91 7339443932',
+    collegeName: 'Mahendra College of Engineering',
+    degree: 'B.E',
+    department: 'Computer Science and Engineering',
+    registerNo: '621523104157',
+    academicBatch: '2023 - 2027',
+    domain: 'Cyber Security',
+    mode: 'Industrial Hybrid',
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    duration: '30 Days',
+    amount: 1000,
+    attendancePct: 100,
+    submittedAt: '2026-09-28T10:07:00.000Z',
+    imported: false
+  },
+  {
+    id: 'sub-621523104147',
+    studentId: '621523104147',
+    qrId: CSE_CAMPAIGN_ID,
+    fullName: 'SIVA K',
+    gender: 'Male',
+    email: 'sivasiva90574@gmail.com',
+    countryCode: '+91',
+    phone: '+91 6380965886',
+    collegeName: 'Mahendra College of Engineering',
+    degree: 'B.E',
+    department: 'Computer Science and Engineering',
+    registerNo: '621523104147',
+    academicBatch: '2023 - 2027',
+    domain: 'Cyber Security',
+    mode: 'Industrial Hybrid',
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    duration: '30 Days',
+    amount: 1000,
+    attendancePct: 100,
+    submittedAt: '2026-09-28T10:08:00.000Z',
+    imported: false
+  },
+  {
+    id: 'sub-621523104125',
+    studentId: '621523104125',
+    qrId: CSE_CAMPAIGN_ID,
+    fullName: 'RAJESH D',
+    gender: 'Male',
+    email: 'drajesh20061@gmail.com',
+    countryCode: '+91',
+    phone: '+91 6379911479',
+    collegeName: 'Mahendra College of Engineering',
+    degree: 'B.E',
+    department: 'Computer Science and Engineering',
+    registerNo: '621523104125',
+    academicBatch: '2023 - 2027',
+    domain: 'Cyber Security',
+    mode: 'Industrial Hybrid',
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    duration: '30 Days',
+    amount: 1000,
+    attendancePct: 100,
+    submittedAt: '2026-09-28T10:09:00.000Z',
+    imported: false
+  },
+  {
+    id: 'sub-621523104165',
+    studentId: '621523104165',
+    qrId: CSE_CAMPAIGN_ID,
+    fullName: 'THAMARAI KANNAN S',
+    gender: 'Male',
+    email: 'kannanthamarai699@gmail.com',
+    countryCode: '+91',
+    phone: '+91 9500432154',
+    collegeName: 'Mahendra College of Engineering',
+    degree: 'B.E',
+    department: 'Computer Science and Engineering',
+    registerNo: '621523104165',
+    academicBatch: '2023 - 2027',
+    domain: 'Cyber Security',
+    mode: 'Industrial Hybrid',
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    duration: '30 Days',
+    amount: 1000,
+    attendancePct: 100,
+    submittedAt: '2026-09-28T10:10:00.000Z',
+    imported: false
+  }
+];
+
+/* ------------------------------------------------------------------ */
 /* Campaigns                                                           */
 /* ------------------------------------------------------------------ */
 
 export function listLocalCampaigns(): QrCampaign[] {
-  return readJson<QrCampaign[]>(CAMPAIGNS_KEY, []).filter(Boolean);
+  const stored = readJson<QrCampaign[]>(CAMPAIGNS_KEY, []).filter(Boolean);
+  const map = new Map<string, QrCampaign>();
+  SEED_QR_CAMPAIGNS.forEach(c => map.set(c.id, c));
+  stored.forEach(c => {
+    if (c?.id) {
+      map.set(c.id, {
+        ...c,
+        submissionCount: c.id === CSE_CAMPAIGN_ID ? Math.max(c.submissionCount || 0, 6) : c.submissionCount
+      });
+    }
+  });
+  return sortCampaigns([...map.values()]);
 }
 
 function writeLocalCampaigns(list: QrCampaign[]) {
@@ -151,9 +330,8 @@ export async function fetchQrCampaigns(): Promise<QrCampaign[]> {
   const cloud = await cloudGet<Record<string, QrCampaign>>('/qrCampaigns');
   const cloudList = asList<QrCampaign>(cloud);
 
-  if (!cloudList.length) return sortCampaigns(local);
-
   const merged = new Map<string, QrCampaign>();
+  SEED_QR_CAMPAIGNS.forEach(c => merged.set(c.id, c));
   local.forEach(c => { if (c?.id) merged.set(c.id, c); });
   cloudList.forEach(c => {
     if (!c?.id) return;
@@ -164,6 +342,11 @@ export async function fetchQrCampaigns(): Promise<QrCampaign[]> {
     });
   });
 
+  const cseCamp = merged.get(CSE_CAMPAIGN_ID);
+  if (cseCamp) {
+    cseCamp.submissionCount = Math.max(cseCamp.submissionCount || 0, 6);
+  }
+
   const list = sortCampaigns([...merged.values()]);
   writeLocalCampaigns(list);
   return list;
@@ -172,6 +355,8 @@ export async function fetchQrCampaigns(): Promise<QrCampaign[]> {
 export async function getQrCampaign(qrId: string): Promise<QrCampaign | null> {
   const local = listLocalCampaigns().find(c => c.id === qrId);
   if (local) return local;
+  const seed = SEED_QR_CAMPAIGNS.find(c => c.id === qrId);
+  if (seed) return seed;
   const cloud = await cloudGet<QrCampaign>(`/qrCampaigns/${qrId}`);
   if (cloud?.id) {
     upsertLocalCampaign({ ...cloud, submissionCount: Number(cloud.submissionCount) || 0 });
@@ -240,7 +425,14 @@ async function adjustCampaignCount(qrId: string, delta: number): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 export function listLocalSubmissions(qrId: string): QrSubmission[] {
-  return readJson<QrSubmission[]>(`${SUBMISSIONS_PREFIX}${qrId}`, []).filter(Boolean);
+  const stored = readJson<QrSubmission[]>(`${SUBMISSIONS_PREFIX}${qrId}`, []).filter(Boolean);
+  if (qrId === CSE_CAMPAIGN_ID) {
+    const map = new Map<string, QrSubmission>();
+    SEED_CSE_SUBMISSIONS.forEach(s => map.set(s.id, s));
+    stored.forEach(s => map.set(s.id, s));
+    return sortSubmissions([...map.values()]);
+  }
+  return sortSubmissions(stored);
 }
 
 function writeLocalSubmissions(qrId: string, list: QrSubmission[]) {
@@ -260,9 +452,10 @@ export async function fetchQrSubmissions(qrId: string): Promise<QrSubmission[]> 
   const cloud = await cloudGet<Record<string, QrSubmission>>(`/qrSubmissions/${qrId}`);
   const cloudList = asList<QrSubmission>(cloud);
 
-  if (!cloudList.length) return sortSubmissions(local);
-
   const merged = new Map<string, QrSubmission>();
+  if (qrId === CSE_CAMPAIGN_ID) {
+    SEED_CSE_SUBMISSIONS.forEach(s => merged.set(s.id, s));
+  }
   local.forEach(s => { if (s?.id) merged.set(s.id, s); });
   cloudList.forEach(s => { if (s?.id) merged.set(s.id, { ...s, qrId }); });
 

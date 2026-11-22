@@ -78,6 +78,7 @@ import {
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
+import { clearAuthToken } from '@/lib/authToken';
 import { useNavigate } from 'react-router-dom';
 import atidetoWordmark from '@/assets/atideto/atideto.png';
 import atidetoLogo from '@/assets/atideto/logo.png';
@@ -121,6 +122,7 @@ import BatchGroupCards, {
 } from './BatchGroupCards';
 import GraphicalRepresentationAnalytics from './GraphicalRepresentationAnalytics';
 import { FinanceHub } from './FinanceHub';
+import MailsModule from './mails/MailsModule';
 import { 
   getStoredStudents, 
   saveStoredStudents,
@@ -189,6 +191,8 @@ export type AdminTab =
   | 'cert-project'
   | 'certificates'
   | 'document-generator'
+  // EVENTS
+  | 'mails'
   // COMPANY & COLLABORATORS
   | 'company-catalogue'
   | 'collaborators'
@@ -2924,6 +2928,7 @@ export default function AdminErpDashboard({ user: rawUser, onSwitchToStudent }: 
   const handleLogout = async () => {
     localStorage.removeItem('atideto_sql_user');
     localStorage.removeItem('atideto_dashboard_mode');
+    clearAuthToken();
     try {
       await signOut(auth);
     } catch (e) {
@@ -3305,7 +3310,23 @@ export default function AdminErpDashboard({ user: rawUser, onSwitchToStudent }: 
               onClick={() => setActiveTab('company-expenses')} 
             />
 
-            {/* 5. CATEGORY: DATABASE OPERATIONS (Redesigned Neat & Simple) */}
+            {/* 5. CATEGORY: EVENTS */}
+            <div className="pt-4 pb-1 px-3">
+              {!sidebarCollapsed && (
+                <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                  Events
+                </span>
+              )}
+            </div>
+            <SidebarItem
+              icon={<Mail size={16} />}
+              label="Mails"
+              active={activeTab === 'mails'}
+              collapsed={sidebarCollapsed}
+              onClick={() => setActiveTab('mails')}
+            />
+
+            {/* 6. CATEGORY: DATABASE OPERATIONS (Redesigned Neat & Simple) */}
             <div className="pt-4 pb-1 px-3 flex items-center justify-between">
               {!sidebarCollapsed && (
                 <>
@@ -8538,6 +8559,8 @@ export default function AdminErpDashboard({ user: rawUser, onSwitchToStudent }: 
             </div>
           )}
 
+          {activeTab === 'mails' && <MailsModule />}
+
         </main>
       </div>
 
@@ -11831,7 +11854,30 @@ export default function AdminErpDashboard({ user: rawUser, onSwitchToStudent }: 
                 <ChevronRight size={16} className="opacity-50" />
               </button>
 
-              {/* CATEGORY 3: ENTERPRISE OPERATIONS */}
+              {/* CATEGORY 3: EVENTS */}
+              <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B] px-2 block pt-3 pb-1">
+                Events
+              </span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('mails');
+                  setMobileMenuOpen(false);
+                  setMobileMoreSheetOpen(false);
+                }}
+                className={`w-full flex items-center justify-between p-3 rounded-2xl transition cursor-pointer ${
+                  activeTab === 'mails' ? 'bg-black text-white font-bold' : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Mail size={18} />
+                  <span>Mails & Campaigns</span>
+                </div>
+                <ChevronRight size={16} className="opacity-50" />
+              </button>
+
+              {/* CATEGORY 4: ENTERPRISE OPERATIONS */}
               <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B] px-2 block pt-3 pb-1">
                 Operations & Systems
               </span>

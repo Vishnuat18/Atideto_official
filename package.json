@@ -8,7 +8,9 @@
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "db:migrate": "node server/migrate.cjs",
+    "test:mail": "node --test server/mail/tests/mail.test.cjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
