@@ -23,7 +23,6 @@ import {
   WEBSITE_UPSKILL_PROGRAMS,
   DURATION_OPTIONS,
   calculateAutomaticEndDate,
-  calculateDurationFromDates,
   formatFriendlyDate
 } from '@/constants/registrationOptions';
 
@@ -201,16 +200,6 @@ export default function StepperRegistrationModal({
     : formData.duration;
 
   const calculatedEndDate = calculateAutomaticEndDate(formData.startDate, effectiveDuration);
-
-  // Automatically keep End Date synchronized whenever Start Date or Duration updates
-  useEffect(() => {
-    if (formData.startDate && effectiveDuration) {
-      const autoEnd = calculateAutomaticEndDate(formData.startDate, effectiveDuration);
-      if (autoEnd && autoEnd !== formData.endDate) {
-        setFormData(prev => ({ ...prev, endDate: autoEnd }));
-      }
-    }
-  }, [formData.startDate, formData.endDate, effectiveDuration]);
 
   // Pre-fill user data whenever modal opens or auth loads
   useEffect(() => {
@@ -1025,15 +1014,12 @@ export default function StepperRegistrationModal({
                     <input
                       type="date"
                       value={formData.startDate}
-                      onChange={(e) => {
-                        const newStart = e.target.value;
-                        const calcDur = calculateDurationFromDates(newStart, formData.endDate || calculatedEndDate);
+                      onChange={(e) =>
                         setFormData({
                           ...formData,
-                          startDate: newStart,
-                          ...(calcDur ? { duration: calcDur } : {})
-                        });
-                      }}
+                          startDate: e.target.value,
+                        })
+                      }
                       className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] text-sm text-[#0A0A0A] focus:outline-none focus:border-[#0066FF] cursor-pointer"
                     />
                     <p className="text-[11px] text-[#64748B]">Select batch start from calendar</p>
@@ -1047,44 +1033,33 @@ export default function StepperRegistrationModal({
                     <input
                       type="date"
                       value={formData.endDate || calculatedEndDate}
-                      onChange={(e) => {
-                        const newEnd = e.target.value;
-                        const calcDur = calculateDurationFromDates(formData.startDate, newEnd);
+                      onChange={(e) =>
                         setFormData({
                           ...formData,
-                          endDate: newEnd,
-                          ...(calcDur ? { duration: calcDur } : {})
-                        });
-                      }}
+                          endDate: e.target.value,
+                        })
+                      }
                       className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] text-sm text-[#0A0A0A] focus:outline-none focus:border-[#0066FF] cursor-pointer"
                     />
-                    <p className="text-[11px] text-[#64748B]">Select completion date or let duration compute</p>
+                    <p className="text-[11px] text-[#64748B]">Select completion date from calendar</p>
                   </div>
                 </div>
 
-                {/* Duration (Auto-Calculated) */}
+                {/* Duration (Editable) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-[#0A0A0A] flex items-center gap-1">
                       Internship Duration <span className="text-[#0066FF]">*</span>
                     </label>
-                    {formData.startDate && (formData.endDate || calculatedEndDate) && (
-                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">
-                        Calculated: {calculateDurationFromDates(formData.startDate, formData.endDate || calculatedEndDate) || effectiveDuration}
-                      </span>
-                    )}
                   </div>
                   <select
                     value={formData.duration}
-                    onChange={(e) => {
-                      const newDur = e.target.value;
-                      const newEnd = calculateAutomaticEndDate(formData.startDate, newDur);
+                    onChange={(e) =>
                       setFormData({
                         ...formData,
-                        duration: newDur,
-                        endDate: newEnd || formData.endDate
-                      });
-                    }}
+                        duration: e.target.value,
+                      })
+                    }
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] text-xs font-bold text-[#0A0A0A] focus:outline-none focus:border-[#0066FF] cursor-pointer"
                   >
                     {DURATION_OPTIONS.map((d) => (
@@ -1108,14 +1083,12 @@ export default function StepperRegistrationModal({
                       <button
                         key={pill}
                         type="button"
-                        onClick={() => {
-                          const newEnd = calculateAutomaticEndDate(formData.startDate, pill);
+                        onClick={() =>
                           setFormData({
                             ...formData,
                             duration: pill,
-                            endDate: newEnd || formData.endDate
-                          });
-                        }}
+                          })
+                        }
                         className={`px-2 py-0.5 text-[11px] font-bold rounded border transition cursor-pointer ${
                           formData.duration === pill
                             ? 'bg-[#0066FF] text-white border-[#0066FF]'

@@ -195,8 +195,8 @@ export default function LoadingScreen({ onComplete }: { onComplete: () => void }
           <div className="w-full h-1.5 bg-[#050505] rounded-full relative overflow-hidden border border-[#00A8FF]/30 shadow-[0_0_20px_rgba(0,168,255,0.15)]">
             <div className="absolute inset-0 bg-[#00A8FF]/10" />
             <div 
-              className="absolute top-0 left-0 h-full bg-gradient-to-r from-[#00A8FF] to-[#3DB8FF] rounded-full shadow-[0_0_15px_#00A8FF] transition-all duration-[60ms] ease-linear"
-              style={{ width: `${Math.min(progress, 100)}%` }}
+              className="absolute top-0 left-0 h-full bg-gradient-to-r from-[#00A8FF] to-[#3DB8FF] rounded-full shadow-[0_0_15px_#00A8FF] transition-all ease-linear"
+              style={{ width: `${Math.min(progress, 100)}%`, transitionDuration: '60ms' }}
             >
               <div className="absolute right-0 top-1/2 -translate-y-1/2 w-8 h-full bg-white blur-[2px] opacity-80 rounded-full" />
             </div>

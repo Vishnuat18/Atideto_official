@@ -1,0 +1,26 @@
+[
+  {
+    "src": "C:\\Users\\KIRAN BALASO PATIL\\.gemini\\antigravity\\brain\\39c6002c-1061-46cb-b6a9-189cbb9b28c6\\cinema_lens_film_frame_1797326850469.jpg",
+    "masterName": "about-hero-frame-portrait.png",
+    "publicName": "about-hero-frame-portrait.webp",
+    "maxWidth": 620,
+    "punchWhiteHoles": false,
+    "whiteThreshold": 236
+  },
+  {
+    "src": "C:\\Users\\KIRAN BALASO PATIL\\.gemini\\antigravity\\brain\\39c6002c-1061-46cb-b6a9-189cbb9b28c6\\film_strip_35mm_4frames_v2_1797326888566.jpg",
+    "masterName": "about-hero-filmstrip.png",
+    "publicName": "about-hero-filmstrip.webp",
+    "maxWidth": 1000,
+    "punchWhiteHoles": true,
+    "whiteThreshold": 230
+  },
+  {
+    "src": "C:\\Users\\KIRAN BALASO PATIL\\.gemini\\antigravity\\brain\\39c6002c-1061-46cb-b6a9-189cbb9b28c6\\charcoal_contact_sheet_editorial_1797326865231.jpg",
+    "masterName": "about-studio-contact-sheet.png",
+    "publicName": "about-studio-contact-sheet.webp",
+    "maxWidth": 960,
+    "punchWhiteHoles": false,
+    "whiteThreshold": 190
+  }
+]

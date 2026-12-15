@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -470,7 +470,11 @@ export default function CampaignBuilder({ initialCampaign, onCancel, onSaved, on
       .getProviderStatus()
       .then((res) => {
         setProviderConfigured(res.provider.configured);
-        setProviderHint(res.provider.configured ? `${res.provider.from} via ${res.provider.host}:${res.provider.port}` : 'Add SMTP_USER and SMTP_PASS on the server.');
+        setProviderHint(
+          res.provider.configured
+            ? `${res.provider.from} via Zoho Mail (${res.provider.host}:${res.provider.port})`
+            : 'Add your Zoho Mail SMTP_USER, SMTP_PASS, and SMTP_HOST on the server.'
+        );
       })
       .catch(() => setProviderConfigured(null));
     mailApi
@@ -782,7 +786,7 @@ export default function CampaignBuilder({ initialCampaign, onCancel, onSaved, on
       return;
     }
     if (providerConfigured !== true) {
-      toast.error('SMTP is not configured. Add SMTP credentials before sending.');
+      toast.error('Zoho Mail SMTP is not configured. Add your Zoho Mail credentials before sending.');
       return;
     }
     if (selectedRecipientCount === 0) {
@@ -949,7 +953,7 @@ export default function CampaignBuilder({ initialCampaign, onCancel, onSaved, on
               <div className="flex items-start gap-2">
                 <AlertCircle size={15} className="shrink-0 mt-0.5" />
                 <p>
-                  Mail is sent through the existing Atideto SMTP account. You will review the exact recipient count before anything is queued.
+                  Mail is sent through the configured Atideto Zoho Mail SMTP account. You will review the exact recipient count before anything is queued.
                 </p>
               </div>
             </div>
@@ -1607,7 +1611,7 @@ export default function CampaignBuilder({ initialCampaign, onCancel, onSaved, on
                   {providerConfigured === true ? <CheckCircle2 size={15} className="text-emerald-600 mt-0.5" /> : <AlertCircle size={15} className="text-amber-600 mt-0.5" />}
                   <div>
                     <p className={`text-[11px] font-extrabold ${providerConfigured === true ? 'text-emerald-800' : 'text-amber-800'}`}>
-                      {providerConfigured === true ? 'SMTP provider is configured' : 'SMTP provider is not configured'}
+                      {providerConfigured === true ? 'Zoho Mail provider is configured' : 'Zoho Mail provider is not configured'}
                     </p>
                     <p className={`text-[10.5px] mt-0.5 ${providerConfigured === true ? 'text-emerald-700' : 'text-amber-700'}`}>{providerHint || 'Checking provider status...'}</p>
                   </div>

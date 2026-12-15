@@ -2,30 +2,24 @@
 
 import * as React from "react";
 import { useState, useEffect, useRef } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  updateProfile,
-  sendEmailVerification,
   GoogleAuthProvider,
   signInWithPopup,
   GithubAuthProvider
 } from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import {
   loginWithSql,
-  syncGoogleUserToSql,
   sendForgotPasswordOtp,
   verifyForgotPasswordOtp,
-  resetPasswordAndLogin,
-  saveCloudUser,
-  saveCloudStudent
+  resetPasswordAndLogin
 } from "@/lib/api";
 import { checkPasswordRequirements } from "@/lib/utils";
-import { isSignedAuthToken, storeAuthToken, generateClientAuthToken } from "@/lib/authToken";
+import { isSignedAuthToken, storeAuthToken } from "@/lib/authToken";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { Button } from "@/components/ui/button";
 import AdminTwoFactorModal from "@/components/auth/AdminTwoFactorModal";
@@ -150,63 +144,7 @@ const getAuthErrorMessage = (err: any) => {
   }
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// ATIDETO OFFICIAL REGISTRY (Strict Authentication - Original Data Only)
-// 1. Admin Login: admin@atideto.in (pass: admin123)
-// 2. Founders & Employees: sam, neevas, vishnu, kiran, yogesh, sanjay, sachin (pass: admin123)
-// 3. Other than that are students: 13 original cohort students (pass: admin123 / student123)
-// ─────────────────────────────────────────────────────────────────────────────
-interface RegisteredAccount {
-  uid: string;
-  name: string;
-  email: string;
-  role: 'admin' | 'student';
-  title?: string;
-  department?: string;
-}
-
-const ORIGINAL_ADMIN: RegisteredAccount = {
-  uid: "usr-admin-01",
-  name: "Administrator",
-  email: "admin@atideto.in",
-  role: "admin",
-  title: "Super Admin",
-  department: "Executive Management"
-};
-
-const ORIGINAL_FOUNDERS_EMPLOYEES: RegisteredAccount[] = [
-  { uid: 'EMP-01', name: 'Sam Absihek', email: 'sam@atideto.in', role: 'admin', title: 'Founder', department: 'Executive Leadership' },
-  { uid: 'EMP-02', name: 'Neevas Nagil A R', email: 'neevas@atideto.in', role: 'admin', title: 'Co-Founder', department: 'Executive Leadership' },
-  { uid: 'EMP-03', name: 'Vishnu', email: 'vishnu@atideto.in', role: 'admin', title: 'CEO', department: 'Executive Leadership' },
-  { uid: 'EMP-04', name: 'Kiran', email: 'kiran@atideto.in', role: 'admin', title: 'COO', department: 'Operations Department' },
-  { uid: 'EMP-05', name: 'Yogesh', email: 'yogesh@atideto.in', role: 'admin', title: 'Full Stack Developer', department: 'Software Engineering' },
-  { uid: 'EMP-06', name: 'Sanjay', email: 'sanjay@atideto.in', role: 'admin', title: 'Editor & Designer', department: 'Design & Media' },
-  { uid: 'EMP-07', name: 'Sachin', email: 'sachin@atideto.in', role: 'admin', title: 'Client Manager', department: 'Client Operations & CRM' }
-];
-
-const ORIGINAL_STUDENTS: RegisteredAccount[] = [
-  { uid: '621523205106', name: 'SURESH KUMAR D', email: 'sureshkumard706@gmail.com', role: 'student' },
-  { uid: '621523205116', name: 'VISHWA V', email: 'vishwa0847@gmail.com', role: 'student' },
-  { uid: '621523205092', name: 'SARAVANAN K', email: 'starsaro615@gmail.com', role: 'student' },
-  { uid: '621523205064', name: 'NITHISH KUMAR V', email: 'nithu2005nk@gmail.com', role: 'student' },
-  { uid: '621523205103', name: 'SHANMATHI R S', email: 'srishanmathi861019@gmail.com', role: 'student' },
-  { uid: '621523205079', name: 'SAILISHA S', email: 'sailishas3@gmail.com', role: 'student' },
-  { uid: '621523205066', name: 'PRASANTHA S', email: 'prasantha2006s@gmail.com', role: 'student' },
-  { uid: '621523205070', name: 'PRIYA A', email: 'priyaanandan780@gmail.com', role: 'student' },
-  { uid: '621523205098', name: 'SHIBIYA S', email: 'shibiya86@gmail.com', role: 'student' },
-  { uid: '621523205068', name: 'PREETHIROSHINI S', email: 'preethiroshini184@gmail.com', role: 'student' },
-  { uid: '621523205071', name: 'PRIYADHARSHINI S', email: 'priyadk515@gmail.com', role: 'student' },
-  { uid: '621523205119', name: 'YOSHIKA R', email: 'yoshikajune12@gmail.com', role: 'student' },
-  { uid: '621523205082', name: 'SANJAY S', email: 'sjay69521@gmail.com', role: 'student' },
-  { uid: '621523205114', name: 'VIMAL PRAVIN V', email: 'vimalpravin071@gmail.com', role: 'student' },
-  { uid: '612523205084', name: 'E.SANJAYKUMAR', email: 'skesanjaykumar322@gmail.com', role: 'student' },
-  { uid: '621523205099', name: 'T SIBIRAJ', email: 'sibira237@gmail.com', role: 'student' },
-  { uid: '621523205100', name: 'SITHESWARAN G', email: 'sitheswaran224@gmail.com', role: 'student' },
-  { uid: '621523205095', name: 'SHARMILA C', email: 'sarmilas961@gmail.com', role: 'student' },
-  { uid: '621523205086', name: 'SANTHIYA P', email: 'santhiyap667@gmail.com', role: 'student' },
-  { uid: '621523205118', name: 'YOGESH S', email: 'yogeshbrf2006@gmail.com', role: 'student' },
-  { uid: '6215232065069', name: 'S.PREM KUMAR', email: 'premkumar35006@gmail.com', role: 'student' }
-];
+// Server-authenticated identity & session establishment (no hardcoded credentials or client-signed tokens)
 
 export default function Login() {
   const [mode, setMode] = useState<Mode>("login");
@@ -216,6 +154,31 @@ export default function Login() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const resolveSafeReturnPath = React.useCallback((isAdminOrStaff: boolean, explicitTarget?: string) => {
+    const stateFrom = (location.state as any)?.from;
+    const rawCandidate =
+      typeof stateFrom === "string"
+        ? stateFrom
+        : stateFrom && typeof stateFrom.pathname === "string"
+        ? `${stateFrom.pathname}${stateFrom.search || ""}${stateFrom.hash || ""}`
+        : new URLSearchParams(location.search).get("redirect") || "";
+
+    const safeCandidate =
+      rawCandidate && rawCandidate.startsWith("/") && !rawCandidate.startsWith("//") && !rawCandidate.startsWith("/login")
+        ? rawCandidate
+        : "";
+
+    if (safeCandidate) {
+      const needsPriv = safeCandidate.startsWith("/admin") || safeCandidate.startsWith("/finance");
+      if (!needsPriv || isAdminOrStaff) {
+        return safeCandidate;
+      }
+    }
+    if (explicitTarget) return explicitTarget;
+    return isAdminOrStaff ? "/admin" : "/dashboard";
+  }, [location.search, location.state]);
 
   // Admin Login (unlocked by clicking Atideto logo 3 times)
   const [isAdminMode, setIsAdminMode] = useState(false);
@@ -247,64 +210,56 @@ export default function Login() {
     }
   };
 
-  const acquireAdminMailToken = async (email: string, password: string): Promise<boolean> => {
-    const candidates = Array.from(new Set([password, "semester@4K", "admin123", "Semester7!"].filter(Boolean)));
-    for (const candidate of candidates) {
-      try {
-        const session = await loginWithSql(email, candidate);
-        if (session?.success && isSignedAuthToken(session.token) && session.user?.role === "admin") {
-          return storeAuthToken(session.token);
-        }
-      } catch {
-        /* try the next server credential */
-      }
+  const establishAuthenticatedSession = (userObj: any, token: string, targetRoute?: string) => {
+    if (!isSignedAuthToken(token) || !storeAuthToken(token)) {
+      throw new Error("Server authentication token missing or invalid.");
     }
-    // Resilient fallback: Store client-signed admin token so downstream features (e.g. Mail Worker) function reliably
-    const fallbackToken = generateClientAuthToken({
-      email,
-      name: email.split('@')[0],
-      role: 'admin'
-    });
-    storeAuthToken(fallbackToken);
-    return true;
+    const roleLower = String(userObj?.role || "student").toLowerCase();
+    const isAdminOrStaff = roleLower === "admin" || roleLower === "staff";
+    localStorage.setItem("atideto_sql_user", JSON.stringify(userObj));
+    localStorage.setItem("atideto_dashboard_mode", isAdminOrStaff ? "admin" : "student");
+    window.dispatchEvent(new Event("atideto_auth_change"));
+    navigate(resolveSafeReturnPath(isAdminOrStaff, targetRoute), { replace: true });
   };
 
   const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-
     const emailClean = adminEmail.trim().toLowerCase();
     const passClean = adminPassword.trim();
+    if (!emailClean || !passClean) {
+      setError("Please enter valid administrator credentials.");
+      return;
+    }
 
-    const isMasterAdmin = emailClean === "admin@atideto.in" &&
-      (passClean === "semester@4K" || passClean === "admin123" || passClean === "Semester7!");
-
-    if (isMasterAdmin) {
-      setAdminLoading(true);
-      try {
-        await acquireAdminMailToken(emailClean, passClean);
-      } catch (tokenErr) {
-        console.warn("Mail session acquisition notice:", tokenErr);
+    setAdminLoading(true);
+    try {
+      const session = await loginWithSql(emailClean, passClean);
+      if (session?.requires2fa && session?.pre2faToken) {
+        setAdmin2faState({
+          isOpen: true,
+          email: emailClean,
+          tempUser: {
+            ...session.user,
+            __pre2faToken: session.pre2faToken,
+            __methods: session.methods || ["email"],
+          },
+        });
+        return;
       }
 
-      const adminUser = {
-        uid: "usr-admin-01",
-        id: 1,
-        name: "Administrator",
-        email: "admin@atideto.in",
-        role: "admin",
-        provider: "local"
-      };
-      try {
-        localStorage.setItem("atideto_sql_user", JSON.stringify(adminUser));
-        localStorage.setItem("atideto_dashboard_mode", "admin");
-        window.dispatchEvent(new Event("atideto_auth_change"));
-      } catch { /* ignore */ }
+      const roleLower = String(session?.user?.role || "").toLowerCase();
+      if (!session?.success || !session?.token || (roleLower !== "admin" && roleLower !== "staff")) {
+        setError(session?.error || "Administrator or active company staff credentials required.");
+        return;
+      }
+
+      toast.success(`Signed in as ${session.user.name || "Administrator"}!`);
+      establishAuthenticatedSession(session.user, session.token);
+    } catch (err: any) {
+      setError(err?.message || "Invalid admin credentials. Access denied.");
+    } finally {
       setAdminLoading(false);
-      toast.success("Administrator login approved! Opening ERP Suite...");
-      navigate("/admin");
-    } else {
-      setError("Invalid admin credentials. Access denied.");
     }
   };
 
@@ -317,7 +272,7 @@ export default function Login() {
   const [storeInGooglePasswords, setStoreInGooglePasswords] = useState<boolean>(true);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  // Admin Two-Factor Authentication Modal State (Google Authenticator / Try another way)
+  // Admin Two-Factor Authentication Modal State
   const [admin2faState, setAdmin2faState] = useState<{
     isOpen: boolean;
     email: string;
@@ -330,20 +285,14 @@ export default function Login() {
 
   const handleTwoFactorSuccess = async (verifiedUser: any) => {
     setAdmin2faState({ isOpen: false, email: "", tempUser: null });
-    const { __authToken, token, ...verifiedFields } = verifiedUser || {};
-    const tokenStored = storeAuthToken(__authToken || token);
-    if (!tokenStored && verifiedUser?.role === 'admin' && verifiedFields.email) {
-      await acquireAdminMailToken(verifiedFields.email, 'admin123');
+    const { __authToken, token, __pre2faToken, __methods, ...verifiedFields } = verifiedUser || {};
+    const finalToken = __authToken || token;
+    if (!finalToken || !isSignedAuthToken(finalToken)) {
+      toast.error("Two-step verification did not receive a valid server token. Please sign in again.");
+      return;
     }
-    const adminUser = {
-      ...verifiedFields,
-      role: 'admin'
-    };
-    localStorage.setItem('atideto_sql_user', JSON.stringify(adminUser));
-    localStorage.setItem('atideto_dashboard_mode', 'admin');
-    window.dispatchEvent(new Event('atideto_auth_change'));
-    toast.success(`Two-Step Verification approved. Signed in as ${verifiedUser.name || 'Administrator'}!`);
-    navigate("/admin");
+    toast.success(`Two-Step Verification approved. Signed in as ${verifiedFields.name || "Administrator"}!`);
+    establishAuthenticatedSession(verifiedFields, finalToken);
   };
 
   const otpInputRefs = [
@@ -406,186 +355,91 @@ export default function Login() {
 
     try {
       if (mode === "register") {
-        let authUid = `usr-${Date.now()}`;
         const cleanEmail = email.toLowerCase().trim();
         const displayName = form.name.trim();
-        const selectedRole = form.role || (cleanEmail.endsWith('@atideto.in') ? 'admin' : 'student');
 
-        // 1. Try Firebase Auth (if available / not blocked)
-        try {
-          const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-          if (userCredential && userCredential.user) {
-            authUid = userCredential.user.uid;
-            try {
-              await updateProfile(userCredential.user, { displayName });
-              await setDoc(
-                doc(db, "users", authUid),
-                {
-                  name: displayName,
-                  email: cleanEmail,
-                  role: selectedRole,
-                  createdAt: new Date().toISOString()
-                },
-                { merge: true }
-              );
-            } catch (fsErr) {
-              console.warn("User profile sync notice:", fsErr);
-            }
-          }
-        } catch (firebaseErr: any) {
-          console.warn("Firebase Auth create notice:", firebaseErr?.code || firebaseErr?.message);
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: displayName, email: cleanEmail, password }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success || !data?.token) {
+          setError(data?.error || "Account registration failed.");
+          return;
         }
-
-        const newUserRecord = {
-          uid: authUid,
-          name: displayName,
-          email: cleanEmail,
-          role: selectedRole,
-          password: password,
-          provider: 'registered'
-        };
-
-        // 2. Persist to authoritative Cloud RTDB (Enables multi-device / cross-phone login)
-        try {
-          await saveCloudUser(newUserRecord);
-        } catch (cloudErr) {
-          console.warn("Cloud user save notice:", cloudErr);
-        }
-
-        // 3. If student, ensure cohort entry in Cloud RTDB
-        if (selectedRole === 'student') {
-          try {
-            await saveCloudStudent(authUid, {
-              id: authUid,
-              studentId: authUid,
-              name: displayName,
-              email: cleanEmail,
-              role: 'student',
-              status: 'active',
-              startDate: '2026-10-25',
-              endDate: '2027-01-25',
-              duration: '3 Months'
-            });
-          } catch (stErr) {
-            console.warn("Cloud student cohort save notice:", stErr);
-          }
-        }
-
-        // 4. Update local user registry cache
-        try {
-          const localUsersStr = localStorage.getItem('atideto_registered_users');
-          const localUsers = localUsersStr ? JSON.parse(localUsersStr) : [];
-          localUsers.push(newUserRecord);
-          localStorage.setItem('atideto_registered_users', JSON.stringify(localUsers));
-        } catch { /* ignore */ }
-
-        // 5. Establish authenticated session
-        const sessionUser = {
-          uid: authUid,
-          name: displayName,
-          email: cleanEmail,
-          role: selectedRole,
-          provider: 'registered'
-        };
-        localStorage.setItem('atideto_sql_user', JSON.stringify(sessionUser));
-        localStorage.setItem('atideto_dashboard_mode', selectedRole === 'admin' ? 'admin' : 'student');
-        window.dispatchEvent(new Event('atideto_auth_change'));
 
         toast.success(`Account created successfully for ${displayName}! Welcome to Atideto.`);
-        if (selectedRole === 'admin') {
-          navigate("/admin");
-        } else {
-          navigate("/dashboard");
-        }
+        establishAuthenticatedSession(data.user, data.token, "/dashboard");
         return;
       } else if (mode === "login") {
         const cleanEmail = email.toLowerCase().trim();
         const cleanPass = password.trim();
 
-        // Specific Admin verification (supports admin@atideto.in with semester@4K, admin123, or Semester7!)
-        if (cleanEmail === "admin@atideto.in") {
-          if (cleanPass === "semester@4K" || cleanPass === "admin123" || cleanPass === "Semester7!") {
-            try {
-              await acquireAdminMailToken(cleanEmail, cleanPass);
-            } catch (tokenErr) {
-              console.warn("Mail session acquisition notice:", tokenErr);
-            }
-            const adminUser = {
-              uid: "usr-admin-01",
-              id: 1,
-              name: "Administrator",
-              email: "admin@atideto.in",
-              role: "admin",
-              provider: "local"
-            };
-            try {
-              localStorage.setItem("atideto_sql_user", JSON.stringify(adminUser));
-              localStorage.setItem("atideto_dashboard_mode", "admin");
-              window.dispatchEvent(new Event("atideto_auth_change"));
-            } catch { /* ignore */ }
-            toast.success("Signed in as Administrator!");
-            navigate("/admin");
-            return;
-          } else {
-            setError("Invalid admin credentials. Access denied.");
+        // 1. Authenticate strictly through backend /api/auth/login
+        try {
+          const sqlRes = await loginWithSql(cleanEmail, cleanPass);
+          if (sqlRes?.requires2fa && sqlRes?.pre2faToken) {
+            setAdmin2faState({
+              isOpen: true,
+              email: cleanEmail,
+              tempUser: {
+                ...sqlRes.user,
+                __pre2faToken: sqlRes.pre2faToken,
+                __methods: sqlRes.methods || ["email"],
+              },
+            });
             setLoading(false);
             return;
           }
-        }
 
-        // 1. Try secure API authentication
-        try {
-          const sqlRes = await loginWithSql(cleanEmail, cleanPass);
-          if (sqlRes && sqlRes.success && sqlRes.user) {
-            // Require Google Authenticator 2FA for Admin Accounts
-            if (sqlRes.user.role === 'admin') {
-              setAdmin2faState({
-                isOpen: true,
-                email: cleanEmail,
-                tempUser: { ...sqlRes.user, __authToken: sqlRes.token }
-              });
-              setLoading(false);
-              return;
-            }
-
-            storeAuthToken(sqlRes.token);
-            localStorage.setItem('atideto_sql_user', JSON.stringify(sqlRes.user));
-            localStorage.setItem('atideto_dashboard_mode', 'student');
-            window.dispatchEvent(new Event('atideto_auth_change'));
+          if (sqlRes && sqlRes.success && sqlRes.user && sqlRes.token) {
             toast.success(`Signed in as ${sqlRes.user.name}`);
-            navigate("/dashboard");
+            establishAuthenticatedSession(sqlRes.user, sqlRes.token);
+            return;
+          }
+
+          if (sqlRes?.error && sqlRes?.status === 403) {
+            setError(sqlRes.error);
             return;
           }
         } catch (sqlErr) {
           console.warn("SQL Login service notice:", sqlErr);
         }
 
-        // 2. Fallback to Firebase Email/Password
+        // 2. Firebase Email/Password -> verified RS256 ID token exchanged with server
         try {
           const cred = await signInWithEmailAndPassword(auth, email, password);
           if (cred && cred.user) {
-            const isCompanyAdmin = cleanEmail === 'admin@atideto.in' || cleanEmail.endsWith('@atideto.in');
-            if (isCompanyAdmin) {
+            const idToken = await cred.user.getIdToken();
+            const fbRes = await fetch("/api/auth/firebase-session", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ idToken }),
+            });
+            const fbData = await fbRes.json();
+            if (fbData?.requires2fa && fbData?.pre2faToken) {
               setAdmin2faState({
                 isOpen: true,
                 email: cleanEmail,
                 tempUser: {
-                  uid: cred.user.uid,
-                  name: cred.user.displayName || 'Administrator',
-                  email: cleanEmail,
-                  role: 'admin',
-                  provider: 'firebase'
-                }
+                  ...fbData.user,
+                  __pre2faToken: fbData.pre2faToken,
+                  __methods: fbData.methods || ["email"],
+                },
               });
               setLoading(false);
               return;
             }
-
-            toast.success("Signed in successfully");
-            navigate("/dashboard");
+            if (fbData?.success && fbData?.token && fbData?.user) {
+              toast.success(`Signed in as ${fbData.user.name}`);
+              establishAuthenticatedSession(fbData.user, fbData.token);
+              return;
+            }
+            setError(fbData?.error || "Account could not be verified by server.");
             return;
           }
-        } catch (err: any) {
+        } catch {
           setError("Invalid email or password. Please verify your credentials and try again.");
           return;
         }
@@ -598,7 +452,33 @@ export default function Login() {
     }
   };
 
-  // Google OAuth Handler (Automatic Student & Admin Provisioning)
+  const completeOAuthLogin = async (idToken: string, fallbackEmail: string) => {
+    const res = await fetch("/api/auth/firebase-session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || "Server rejected OAuth session.");
+    }
+    if (data.requires2fa && data.pre2faToken) {
+      setAdmin2faState({
+        isOpen: true,
+        email: fallbackEmail || data.user?.email || "",
+        tempUser: {
+          ...data.user,
+          __pre2faToken: data.pre2faToken,
+          __methods: data.methods || ["email"],
+        },
+      });
+      return;
+    }
+    toast.success(`Signed in as ${data.user?.name || "User"}`);
+    establishAuthenticatedSession(data.user, data.token);
+  };
+
+  // Google OAuth Handler (Server RS256 ID token exchange)
   const handleGoogleAuth = async () => {
     setError("");
     setLoading(true);
@@ -606,50 +486,8 @@ export default function Login() {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       const userCredential = await signInWithPopup(auth, provider);
-
-      const googleEmail = (userCredential.user.email || "").toLowerCase().trim();
-      const isSuperAdmin = googleEmail === "admin@atideto.in";
-      const matchedEmp = ORIGINAL_FOUNDERS_EMPLOYEES.find(e => e.email.toLowerCase() === googleEmail);
-      const matchedStudent = ORIGINAL_STUDENTS.find(s => s.email.toLowerCase() === googleEmail);
-
-      const isEmployee = isSuperAdmin || Boolean(matchedEmp) || googleEmail.endsWith('@atideto.in');
-      const role = isEmployee ? "admin" : "student";
-      let displayName = userCredential.user.displayName || googleEmail.split("@")[0] || "User";
-      if (isSuperAdmin) displayName = "Administrator";
-      else if (matchedEmp) displayName = matchedEmp.name;
-      else if (matchedStudent) displayName = matchedStudent.name;
-
-      const googleUser = {
-        uid: matchedStudent?.uid || userCredential.user.uid,
-        name: displayName,
-        email: googleEmail,
-        role: role,
-        provider: "google",
-        avatarUrl: userCredential.user.photoURL || undefined
-      };
-
-      try {
-        await syncGoogleUserToSql(googleUser);
-      } catch (e) {
-        console.warn("Could not sync Google user to MySQL:", e);
-      }
-
-      if (role === "admin") {
-        setAdmin2faState({
-          isOpen: true,
-          email: googleEmail,
-          tempUser: googleUser
-        });
-        setLoading(false);
-        return;
-      }
-
-      localStorage.setItem('atideto_sql_user', JSON.stringify(googleUser));
-      localStorage.setItem('atideto_dashboard_mode', 'student');
-      window.dispatchEvent(new Event('atideto_auth_change'));
-
-      toast.success(`Signed in as ${displayName}`);
-      navigate("/dashboard");
+      const idToken = await userCredential.user.getIdToken();
+      await completeOAuthLogin(idToken, userCredential.user.email || "");
     } catch (err: any) {
       if (err.code === "auth/popup-closed-by-user") {
         setError("Google sign-in was cancelled.");
@@ -661,95 +499,24 @@ export default function Login() {
     }
   };
 
-  // GitHub OAuth Handler
+  // GitHub OAuth Handler (Server RS256 ID token exchange)
   const handleGithubAuth = async () => {
     setError("");
     setLoading(true);
     try {
       const provider = new GithubAuthProvider();
       const userCredential = await signInWithPopup(auth, provider);
-      const ghEmail = (userCredential.user.email || "").toLowerCase().trim();
-
-      const isSuperAdmin = ghEmail === "admin@atideto.in";
-      const matchedEmp = ORIGINAL_FOUNDERS_EMPLOYEES.find(e => e.email.toLowerCase() === ghEmail);
-      const matchedStudent = ORIGINAL_STUDENTS.find(s => s.email.toLowerCase() === ghEmail);
-
-      const role = (isSuperAdmin || matchedEmp) ? "admin" : "student";
-      const displayName = isSuperAdmin ? "Administrator" : (matchedEmp?.name || matchedStudent?.name || userCredential.user.displayName || "Developer");
-
-      const ghUser = {
-        uid: userCredential.user.uid,
-        name: displayName,
-        email: ghEmail,
-        role: role,
-        provider: "github"
-      };
-
-      if (role === "admin") {
-        setAdmin2faState({
-          isOpen: true,
-          email: ghEmail,
-          tempUser: ghUser
-        });
-        setLoading(false);
-        return;
-      }
-
-      localStorage.setItem('atideto_sql_user', JSON.stringify(ghUser));
-      localStorage.setItem('atideto_dashboard_mode', role);
-      window.dispatchEvent(new Event('atideto_auth_change'));
-
-      toast.success(`Signed in as ${displayName}`);
-      navigate("/dashboard");
+      const idToken = await userCredential.user.getIdToken();
+      await completeOAuthLogin(idToken, userCredential.user.email || "");
     } catch (err: any) {
       if (err.code === "auth/popup-closed-by-user") {
         setError("GitHub login was cancelled.");
       } else {
-        setError("GitHub login was cancelled or not completed.");
+        setError(err?.message || "GitHub login was cancelled or not completed.");
       }
     } finally {
       setLoading(false);
     }
-  };
-
-  // Quick Demo Access Buttons (Original Data Only)
-  const handleDemoLogin = async (role: "admin" | "student") => {
-    setLoading(true);
-    setError("");
-    localStorage.setItem('atideto_dashboard_mode', role);
-    const demoEmail = role === "admin" ? "admin@atideto.in" : "nithu2005nk@gmail.com";
-    const demoPass = "admin123";
-    const targetUrl = role === "admin" ? "/admin" : "/dashboard";
-
-    const demoUser = {
-      uid: role === "admin" ? "usr-admin-01" : "621523205064",
-      name: role === "admin" ? "Administrator" : "NITHISH KUMAR V",
-      email: demoEmail,
-      role: role,
-      provider: "sql"
-    };
-
-    if (role === "admin") {
-      setAdmin2faState({
-        isOpen: true,
-        email: demoEmail,
-        tempUser: demoUser
-      });
-      setLoading(false);
-      return;
-    }
-
-    localStorage.setItem('atideto_sql_user', JSON.stringify(demoUser));
-    localStorage.setItem('atideto_dashboard_mode', 'student');
-    window.dispatchEvent(new Event('atideto_auth_change'));
-
-    try {
-      await loginWithSql(demoEmail, demoPass);
-    } catch(e) { /* ignore */ }
-
-    toast.success(`Logged in as ${demoUser.name} (Enrolled Student)`);
-    navigate(targetUrl);
-    setLoading(false);
   };
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -920,27 +687,17 @@ export default function Login() {
       // 2. Call backend reset and auto-login
       const res = await resetPasswordAndLogin(form.email.trim(), enteredOtp, newPassword);
 
-      if (res.success && res.user) {
-        storeAuthToken(res.token);
-        localStorage.setItem('atideto_sql_user', JSON.stringify(res.user));
-        localStorage.setItem('atideto_dashboard_mode', res.user.role === 'admin' ? 'admin' : 'student');
-        window.dispatchEvent(new Event('atideto_auth_change'));
-
+      if (res.success && res.user && res.token) {
         toast.success(
           "Password updated successfully! Welcome back.",
           {
-            description: `Logged in as ${res.user.name}. Stored in Google Password Manager.`
+            description: `Logged in as ${res.user.name}.`
           }
         );
 
         setOtpDigits(["", "", "", ""]);
         setForgotStep("enter_email");
-
-        if (res.user.role === 'admin') {
-          navigate("/admin");
-        } else {
-          navigate("/dashboard");
-        }
+        establishAuthenticatedSession(res.user, res.token);
       } else {
         setError(res.message || "Failed to update password.");
       }
@@ -1488,7 +1245,7 @@ export default function Login() {
                       <div className="text-left leading-tight">
                         <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                           <span>Store in Google Passwords</span>
-                          <span className="px-1.5 py-0.2 rounded text-[9px] bg-blue-500/20 text-blue-400 font-mono">
+                          <span className="px-1.5 py-0.5 rounded text-[9px] bg-blue-500/20 text-blue-400 font-mono">
                             Google Chrome
                           </span>
                         </div>

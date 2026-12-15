@@ -57,13 +57,23 @@ export const preloadRoute = (path: string) => {
  */
 export const initIdlePreload = () => {
   if (typeof window === 'undefined') return;
+  const pathname = window.location.pathname;
+  const isPortalOrSpecial =
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/join') ||
+    pathname.startsWith('/verify') ||
+    pathname.startsWith('/studentverify') ||
+    pathname === '/profile';
+
+  if (isPortalOrSpecial) return;
 
   const runIdle = () => {
     const pages = ['/services', '/about', '/academy', '/client-connect', '/login'];
     pages.forEach((path, index) => {
       setTimeout(() => {
         preloadRoute(path);
-      }, index * 200);
+      }, index * 250);
     });
   };
 

@@ -1,0 +1,137 @@
+.section {
+  padding-block: clamp(72px, 9vw, 136px);
+  background: var(--bg-primary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 40px;
+}
+
+@media (min-width: 960px) {
+  .grid {
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: clamp(36px, 5vw, 84px);
+    align-items: start;
+  }
+}
+
+.kicker {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--accent-bright);
+}
+
+.headline {
+  margin: 0 0 18px;
+}
+
+.directChannels {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.channelLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.channelLink:hover {
+  color: var(--accent-bright);
+}
+
+/* Form Container */
+.formBox {
+  padding: clamp(20px, 3vw, 34px);
+  background: var(--bg-slate);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-frame);
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.formTwoCol {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 560px) {
+  .formTwoCol {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-frame);
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  border-color: var(--accent-bright);
+  outline: none;
+}
+
+.textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+.errorMsg {
+  font-size: 0.8125rem;
+  color: var(--status-error);
+}
+
+.statusBanner {
+  padding: 14px 16px;
+  border-radius: var(--radius-frame);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-primary);
+  font-size: 0.90625rem;
+}
+
+.statusSuccess {
+  border-color: var(--status-success);
+  color: var(--status-success);
+}
+
+.statusInfo {
+  border-color: var(--accent-bright);
+  color: var(--text-secondary);
+}

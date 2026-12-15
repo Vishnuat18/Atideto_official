@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import {
   BookOpen,
   CalendarCheck,
@@ -46,12 +46,9 @@ import {
   Globe,
   List
 } from 'lucide-react';
-import { signOut } from 'firebase/auth';
-import { exportElementToA4Pdf, exportElementToImage } from '@/lib/exportPdfDocument';
-import { auth } from '@/lib/firebase';
 import { useNavigate } from 'react-router-dom';
 import atidetoWordmark from '@/assets/atideto/atideto.png';
-import atidetoLogo from '@/assets/atideto/logo.png';
+import atidetoLogo from '@/assets/atideto/email-logo.png';
 import { toast } from 'sonner';
 import { getStudentsFromDb, subscribeToCloudSync } from '@/lib/api';
 import { preloadCertificateAssets } from '@/lib/certificateAssets';
@@ -59,19 +56,41 @@ import {
   getStoredStudents, 
   getVerificationUrl, 
   findStudentOrCertificate, 
+  parseCurrencyNumber,
   StudentCohortRecord 
 } from '@/lib/certificateStore';
 import { ALL_COURSES_LIST } from '@/constants/allCoursesData';
 import { ACADEMY_COURSES } from '@/constants/academyCourses';
-import { generateCurriculumPDF, CurriculumModuleData } from '@/utils/curriculumPdfGenerator';
+import type { CurriculumModuleData } from '@/utils/curriculumPdfGenerator';
 import atidetoLogoImg from '@/assets/certificates/atideto-logo.webp';
-import { AuthenticCertificateCanvas } from '@/components/certificates/AuthenticCertificateCanvas';
-import { AuthenticOfferLetterCanvas } from '@/components/certificates/AuthenticOfferLetterCanvas';
-import { AuthenticAttendanceCertificateCanvas } from '@/components/certificates/AuthenticAttendanceCertificateCanvas';
-import { FullScreenCertificateModal } from '@/components/certificates/FullScreenCertificateModal';
-import { printOfficialDocument } from '@/lib/printDocument';
-import GraphicalRepresentationAnalytics from './GraphicalRepresentationAnalytics';
-import StepperRegistrationModal from '@/components/registration/StepperRegistrationModal';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
+
+const AuthenticCertificateCanvas = lazyWithRetry(() =>
+  import('@/components/certificates/AuthenticCertificateCanvas').then((m) => ({
+    default: m.AuthenticCertificateCanvas
+  }))
+);
+const AuthenticOfferLetterCanvas = lazyWithRetry(() =>
+  import('@/components/certificates/AuthenticOfferLetterCanvas').then((m) => ({
+    default: m.AuthenticOfferLetterCanvas
+  }))
+);
+const AuthenticAttendanceCertificateCanvas = lazyWithRetry(() =>
+  import('@/components/certificates/AuthenticAttendanceCertificateCanvas').then((m) => ({
+    default: m.AuthenticAttendanceCertificateCanvas
+  }))
+);
+const FullScreenCertificateModal = lazyWithRetry(() =>
+  import('@/components/certificates/FullScreenCertificateModal').then((m) => ({
+    default: m.FullScreenCertificateModal
+  }))
+);
+const GraphicalRepresentationAnalytics = lazyWithRetry(
+  () => import('./GraphicalRepresentationAnalytics')
+);
+const StepperRegistrationModal = lazyWithRetry(
+  () => import('@/components/registration/StepperRegistrationModal')
+);
 
 interface StudentProps {
   user: {
@@ -538,7 +557,7 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
 
   const isLandscape = studentSelectedDoc === 'certificate';
   const certBaseW = isLandscape ? 1414 : 850;
-  const certBaseH = studentSelectedDoc === 'certificate' ? 1000 : studentSelectedDoc === 'attendance' ? 1202 : 1277;
+  const certBaseH = isLandscape ? 1000 : 1202;
   const effectiveAvailW = studentCertContainerWidth > 0 
     ? studentCertContainerWidth - (typeof window !== 'undefined' && window.innerWidth < 640 ? 12 : 24)
     : (typeof window !== 'undefined' ? Math.max(260, window.innerWidth - 36) : 320);
@@ -546,7 +565,7 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
   const certFitScale = Math.min(1, Math.max(0.16, certAvailW / certBaseW));
   const certEffScale = studentCertZoomLevel === 'fit' ? certFitScale : studentCertZoomLevel;
 
-  const handlePrintStudentCert = () => {
+  const handlePrintStudentCert = async () => {
     const targetEl = 
       studentSelectedDoc === 'certificate' 
         ? studentCertRef.current 
@@ -554,6 +573,7 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
         ? studentAttendanceRef.current
         : studentOfferRef.current;
     if (!targetEl) return;
+    const { printOfficialDocument } = await import('@/lib/printDocument');
     printOfficialDocument(targetEl, {
       orientation: isLandscape ? 'landscape' : 'portrait',
       title: `ATIDETO_${studentSelectedDoc}_${(studentProfile?.name || 'Student').replace(/\s+/g, '_')}`
@@ -575,10 +595,11 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
     try {
       setIsExportingCert(true);
       const safeName = (studentProfile?.name || 'Student').replace(/[^a-zA-Z0-9]/g, '_');
+      const { exportElementToImage } = await import('@/lib/exportPdfDocument');
       await exportElementToImage(targetEl, {
         filename: `ATIDETO_${studentSelectedDoc}_${safeName}.png`,
         canonicalWidth: certBaseW,
-        canonicalHeight: isLandscape ? 1000 : (studentSelectedDoc === 'attendance' ? 1202 : 1277)
+        canonicalHeight: isLandscape ? 1000 : 1202
       });
     } catch (err) {
       console.error(err);
@@ -604,11 +625,12 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
     try {
       setIsExportingCert(true);
       const safeName = (studentProfile?.name || 'Student').replace(/[^a-zA-Z0-9]/g, '_');
+      const { exportElementToA4Pdf } = await import('@/lib/exportPdfDocument');
       await exportElementToA4Pdf(targetEl, {
         filename: `ATIDETO_${studentSelectedDoc}_${safeName}.pdf`,
         orientation: isLandscape ? 'landscape' : 'portrait',
         canonicalWidth: certBaseW,
-        canonicalHeight: isLandscape ? 1000 : (studentSelectedDoc === 'attendance' ? 1202 : 1277)
+        canonicalHeight: isLandscape ? 1000 : 1202
       });
     } catch (err) {
       console.error(err);
@@ -683,13 +705,15 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
     if (!forceOpen && !isPaneAnalyticsOpen(tab)) return null;
     return (
       <div className="mb-5 animate-in fade-in-50 duration-200">
-        <GraphicalRepresentationAnalytics
-          currentPane={tab}
-          students={cohortStudents}
-          courses={enrolledCourses}
-          internships={internships}
-          onClose={forceOpen ? undefined : () => togglePaneAnalytics(tab)}
-        />
+        <Suspense fallback={<div className="p-6 rounded-2xl bg-white border border-slate-200 text-xs text-slate-500">Loading analytics...</div>}>
+          <GraphicalRepresentationAnalytics
+            currentPane={tab}
+            students={cohortStudents}
+            courses={enrolledCourses}
+            internships={internships}
+            onClose={forceOpen ? undefined : () => togglePaneAnalytics(tab)}
+          />
+        </Suspense>
       </div>
     );
   };
@@ -808,6 +832,10 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
     localStorage.removeItem('atideto_sql_user');
     localStorage.removeItem('atideto_dashboard_mode');
     try {
+      const [{ signOut }, { auth }] = await Promise.all([
+        import('firebase/auth'),
+        import('@/lib/firebase')
+      ]);
       await signOut(auth);
     } catch (e) {
       console.error('Error signing out:', e);
@@ -837,210 +865,191 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
   return (
     <div 
       data-slot="dashboard"
-      className="w-full h-full overflow-hidden flex flex-col antialiased bg-[#F8FAFC] text-[#0F172A] font-sans"
+      className="flex h-full w-full flex-col overflow-hidden bg-[#FAFAFA] font-sans text-neutral-950 antialiased"
     >
       
-      {/* ═════════════════════════════════════════════════════════════════════ */}
-      {/* TOP HEADER BAR (Apple / Android Native App Bar Style)                 */}
-      {/* ═════════════════════════════════════════════════════════════════════ */}
-      <header className="h-14 sm:h-16 bg-white/95 backdrop-blur-xl border-b border-[#E2E8F0] px-3 sm:px-6 flex items-center justify-between shrink-0 z-40 sticky top-0 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+      <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between border-b border-neutral-200/80 bg-white/95 px-3 backdrop-blur-md sm:px-6">
         
-        {/* Left: Mobile Menu Trigger + Atideto Brand + Breadcrumb */}
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3.5">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open Navigation Menu"
-            className="md:hidden p-2 -ml-1 text-[#0F172A] hover:bg-[#F1F5F9] rounded-xl transition cursor-pointer active:scale-95"
-            title="Navigation Menu"
+            className="md:hidden -ml-1 rounded-lg p-2 text-neutral-900 transition hover:bg-neutral-100 cursor-pointer"
+            title="Menu"
           >
-            <Menu size={20} />
+            <Menu size={18} />
           </button>
 
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-2 cursor-pointer hover:opacity-85 transition text-left"
-            title="Go to Atideto Main Website"
+            className="flex items-center gap-2 text-left transition hover:opacity-80 cursor-pointer"
+            title="Atideto Website"
           >
-            <img src={atidetoLogo} alt="Atideto" className="h-6 sm:h-7 w-auto object-contain" />
+            <img src={atidetoLogo} alt="Atideto" className="h-6 w-auto object-contain" />
             <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-sm sm:text-base tracking-tight text-[#000000]">
-                Atideto<span className="text-[#0066FF] font-light">Tech</span>
+              <span className="font-heading text-sm font-semibold tracking-tight text-neutral-950">
+                Atideto
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[11.5px] font-bold bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0] hidden sm:inline-block">
-                Student App
+              <span className="hidden sm:inline-flex items-center rounded-md border border-neutral-200 bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-neutral-600">
+                Portal
               </span>
             </div>
           </button>
 
-          <div className="hidden lg:flex items-center gap-2 text-xs font-medium text-[#64748B] pl-4 border-l border-[#E2E8F0]">
-            <span className="text-black font-semibold">Student</span>
-            <ChevronRight size={13} className="text-[#64748B]" />
-            <span className="font-bold text-[#0066FF] capitalize">
+          <div className="hidden lg:flex items-center gap-1.5 border-l border-neutral-200 pl-3.5 text-xs text-neutral-500">
+            <span>Student</span>
+            <ChevronRight size={13} className="text-neutral-400" />
+            <span className="font-medium text-neutral-950 capitalize">
               {activeTab === 'overview' ? 'Overview' : activeTab.replace('-', ' ')}
             </span>
           </div>
         </div>
 
-        {/* Right: Main Website + Quick Switch to Admin + Notification + Student Profile */}
-        <div className="flex items-center gap-1.5 sm:gap-3">
-          
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-[12.5px] font-bold bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0] hover:text-black transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
-            title="Return to Main Website"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 hover:text-neutral-950 cursor-pointer"
+            title="Main Website"
           >
-            <Globe size={13} className="text-[#0066FF]" />
-            <span className="hidden xs:inline sm:inline">Main Website</span>
+            <Globe size={13} />
+            <span className="hidden sm:inline">Website</span>
           </button>
 
           <button 
             title="Notifications" 
-            className="p-2 rounded-full hover:bg-[#F1F5F9] text-[#64748B] hover:text-[#0F172A] transition relative cursor-pointer active:scale-95"
+            className="relative flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-950 cursor-pointer"
           >
-            <Bell size={17} />
-            <span className="w-2 h-2 rounded-full bg-[#0066FF] absolute top-1.5 right-1.5 ring-2 ring-white" />
+            <Bell size={16} />
+            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-neutral-950" />
           </button>
 
-          {/* User Profile Badge (Reference Image 2 Style) */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 pl-1.5 sm:pl-2 sm:border-l sm:border-[#E2E8F0]">
+          <div className="flex items-center gap-2 pl-1.5 sm:border-l sm:border-neutral-200 sm:pl-2.5">
             <button 
               type="button"
               onClick={() => setActiveTab('profile')}
-              className="w-8 h-8 rounded-full bg-[#000000] text-white font-black text-xs flex items-center justify-center shadow-sm cursor-pointer active:scale-95 hover:ring-2 hover:ring-[#0066FF]/20 transition"
-              title="Open Student Profile"
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-950 text-xs font-semibold text-white transition hover:bg-neutral-800 cursor-pointer"
+              title="Student Profile"
             >
               {(studentProfile?.name || user?.name || 'S').charAt(0).toUpperCase()}
             </button>
             <div className="hidden sm:block text-left text-xs leading-tight">
-              <p className="font-bold text-[#0F172A] leading-none truncate max-w-[120px]">{studentProfile?.name || user?.name || 'Student'}</p>
-              <p className="text-[#64748B] text-[11.5px] mt-0.5 font-medium">{studentProfile?.degree || 'Verified Candidate'}</p>
+              <p className="max-w-[120px] truncate font-medium text-neutral-950 leading-none">{studentProfile?.name || user?.name || 'Student'}</p>
+              <p className="mt-0.5 text-[11px] text-neutral-500">{studentProfile?.degree || 'Candidate'}</p>
             </div>
             <button 
               onClick={handleLogout}
               title="Sign Out"
-              className="p-1.5 text-[#64748B] hover:text-red-600 hover:bg-[#F1F5F9] rounded-lg transition ml-0.5 cursor-pointer active:scale-95"
+              className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-rose-600 cursor-pointer"
             >
-              <LogOut size={16} />
+              <LogOut size={15} />
             </button>
           </div>
         </div>
       </header>
 
-      {/* ═════════════════════════════════════════════════════════════════════ */}
-      {/* MAIN ERP BODY: LEFT PANEL + WORKSPACE (Exact Reference Image 2)      */}
-      {/* ═════════════════════════════════════════════════════════════════════ */}
-      <div className="flex-1 flex w-full relative overflow-hidden min-h-0">
+      <div className="relative flex min-h-0 w-full flex-1 overflow-hidden">
         
-        {/* LEFT SIDEBAR: Clean, Minimal, Corporate (Desktop Only) */}
-        <aside className={`hidden md:flex flex-col ${sidebarCollapsed ? 'w-18' : 'w-64'} bg-[#FFFFFF] border-r border-[#E2E8F0] shrink-0 h-full overflow-hidden transition-all duration-200 select-none z-20`}>
+        <aside className={`hidden md:flex flex-col ${sidebarCollapsed ? 'w-16' : 'w-60'} z-20 h-full shrink-0 overflow-hidden border-r border-neutral-200/80 bg-white transition-all duration-200 select-none`}>
           
-          <nav className="flex-1 overflow-y-auto p-3 space-y-1.5 text-xs font-semibold custom-scrollbar min-h-0">
+          <nav className="custom-scrollbar flex-1 min-h-0 space-y-1 overflow-y-auto p-2.5 text-xs">
             
-            {/* Top Active Dashboard Tab (Rounded Dark Pill - Exact Ref Image 2) */}
             <button
               onClick={() => setActiveTab('overview')}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl transition text-left cursor-pointer ${
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition cursor-pointer ${
                 activeTab === 'overview'
-                  ? 'bg-[#000000] text-white font-extrabold shadow-sm'
-                  : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-black'
+                  ? 'bg-neutral-950 font-medium text-white'
+                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950'
               }`}
             >
-              <LayoutDashboard size={16} className={activeTab === 'overview' ? 'text-white' : 'text-[#64748B]'} />
-              {!sidebarCollapsed && <span className="tracking-tight text-xs">Dashboard</span>}
+              <LayoutDashboard size={15} className={activeTab === 'overview' ? 'text-white' : 'text-neutral-500'} />
+              {!sidebarCollapsed && <span className="text-xs">Overview</span>}
             </button>
 
-            {/* CATEGORY: ACADEMICS (No Numbers!) */}
-            <div className="pt-4 pb-1 px-3">
+            <div className="px-2.5 pb-1 pt-4">
               {!sidebarCollapsed && (
-                <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-400">
                   Academics
                 </span>
               )}
             </div>
 
             <StudentSidebarItem 
-              icon={<BookOpen size={16} />} 
-              label="Enrolled Courses" 
+              icon={<BookOpen size={15} />} 
+              label="Courses" 
               count={String(enrolledCourses.length)}
               active={activeTab === 'courses'} 
               collapsed={sidebarCollapsed} 
               onClick={() => setActiveTab('courses')} 
             />
             <StudentSidebarItem 
-              icon={<Briefcase size={16} />} 
-              label="Active Internships" 
+              icon={<Briefcase size={15} />} 
+              label="Internships" 
               count={String(internships.length)}
               active={activeTab === 'internships'} 
               collapsed={sidebarCollapsed} 
               onClick={() => setActiveTab('internships')} 
             />
 
-            {/* CATEGORY: RECORDS (No Numbers!) */}
-            <div className="pt-4 pb-1 px-3">
+            <div className="px-2.5 pb-1 pt-4">
               {!sidebarCollapsed && (
-                <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-400">
                   Records
                 </span>
               )}
             </div>
 
             <StudentSidebarItem 
-              icon={<CalendarCheck size={16} />} 
+              icon={<CalendarCheck size={15} />} 
               label="Attendance & Tasks" 
-              badge="96%"
               active={activeTab === 'attendance'} 
               collapsed={sidebarCollapsed} 
               onClick={() => setActiveTab('attendance')} 
             />
             <StudentSidebarItem 
-              icon={<Award size={16} />} 
-              label="Verified Certificates" 
-              badge="Verified"
+              icon={<Award size={15} />} 
+              label="Certificates" 
               active={activeTab === 'certificates'} 
               collapsed={sidebarCollapsed} 
               onClick={() => setActiveTab('certificates')} 
             />
             <StudentSidebarItem 
-              icon={<Wallet size={16} />} 
-              label="Payment Receipts" 
+              icon={<Wallet size={15} />} 
+              label="Payments" 
               active={activeTab === 'payments'} 
               collapsed={sidebarCollapsed} 
               onClick={() => setActiveTab('payments')} 
             />
 
-            {/* CATEGORY: CAREER & ADVANCEMENT (No Numbers!) */}
-            <div className="pt-4 pb-1 px-3">
+            <div className="px-2.5 pb-1 pt-4">
               {!sidebarCollapsed && (
-                <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
-                  Career & Advancement
+                <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-400">
+                  Programs
                 </span>
               )}
             </div>
 
             <StudentSidebarItem 
-              icon={<Sparkles size={16} />} 
-              label="Register New Program" 
-              badge="4-Stepper"
+              icon={<Sparkles size={15} />} 
+              label="Register Program" 
               active={activeTab === 'explore'} 
               collapsed={sidebarCollapsed} 
               onClick={() => setIsRegisterModalOpen(true)} 
             />
 
-            {/* CATEGORY: ACCOUNT (No Numbers!) */}
-            <div className="pt-4 pb-1 px-3">
+            <div className="px-2.5 pb-1 pt-4">
               {!sidebarCollapsed && (
-                <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-400">
                   Account
                 </span>
               )}
             </div>
 
             <StudentSidebarItem 
-              icon={<User size={16} />} 
-              label="Student Profile" 
+              icon={<User size={15} />} 
+              label="Profile" 
               active={activeTab === 'profile'} 
               collapsed={sidebarCollapsed} 
               onClick={() => setActiveTab('profile')} 
@@ -1048,14 +1057,13 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
 
           </nav>
 
-          {/* Sidebar Footer with Collapse Toggle (Always Visible Pinned) */}
-          <div className="p-3 border-t border-[#E2E8F0] flex items-center justify-between text-xs text-[#64748B] shrink-0 bg-white z-10">
+          <div className="z-10 flex shrink-0 items-center justify-between border-t border-neutral-200/80 bg-white p-2.5 text-xs text-neutral-500">
             {!sidebarCollapsed && (
-              <span className="text-[12.5px] font-medium">&copy; 2026 Atideto Academy</span>
+              <span className="text-[11px] text-neutral-400">Atideto</span>
             )}
             <button 
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="p-1.5 hover:bg-[#F1F5F9] rounded-lg text-[#64748B] hover:text-black transition mx-auto cursor-pointer"
+              className="mx-auto rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-950 cursor-pointer"
               title="Toggle Sidebar"
             >
               <ChevronRight size={14} className={sidebarCollapsed ? '' : 'rotate-180 transition-transform'} />
@@ -1066,273 +1074,208 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
         {/* ═════════════════════════════════════════════════════════════════════ */}
         {/* MAIN WORKSPACE CONTENT: Clean Minimal Canvas                         */}
         {/* ═════════════════════════════════════════════════════════════════════ */}
-        <main ref={mainScrollRef} className="flex-1 h-full overflow-y-auto overflow-x-hidden max-w-full touch-pan-y min-h-0 bg-[#F8FAFC] p-3 sm:p-6 lg:p-8 custom-scrollbar pb-24 sm:pb-8">
+        <main ref={mainScrollRef} className="custom-scrollbar min-h-0 flex-1 h-full max-w-full touch-pan-y overflow-x-hidden overflow-y-auto bg-[#FAFAFA] px-4 py-6 pb-24 sm:px-8 sm:pb-10">
           
-          {/* ───────────────────────────────────────────────────────────────── */}
-          {/* TAB 1: OVERVIEW & ANALYTICS (Exact Reference Image 2 Layout)       */}
-          {/* ───────────────────────────────────────────────────────────────── */}
           {activeTab === 'overview' && (
-            <div className="space-y-4 sm:space-y-6 max-w-7xl mx-auto w-full">
+            <div className="mx-auto w-full max-w-7xl space-y-6">
               
-              {/* Header Title with Date */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
+              <div className="flex flex-col justify-between gap-2 border-b border-neutral-200/80 pb-4 sm:flex-row sm:items-end">
                 <div>
-                  <h1 className="text-xl sm:text-3xl font-black text-[#0F172A] tracking-tight">
-                    Overview & Learning Progression
+                  <h1 className="font-heading text-xl font-semibold tracking-tight text-neutral-950 sm:text-2xl">
+                    Overview
                   </h1>
-                  <p className="text-xs text-[#64748B] mt-0.5">
-                    Your real-time sprint milestones, syllabus completion, and verifiable credentials
+                  <p className="mt-0.5 text-xs font-medium text-neutral-500">
+                    Courses, internship progress, and academic standing
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-[#64748B] font-medium">
-                  <Calendar size={13} className="text-[#0066FF]" />
-                  <span>Wednesday, 21 Oct 2026</span>
+                <div className="flex items-center gap-1.5 text-xs text-neutral-500">
+                  <Calendar size={13} />
+                  <span>{new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
                 </div>
               </div>
 
-              {/* Mobile View: High-density compact small-icon metric badges (sm:hidden) */}
-              <div className="grid grid-cols-2 gap-2 sm:hidden">
-                {/* 1. Courses */}
-                <div className="p-2.5 rounded-xl bg-white border border-[#E2E8F0] shadow-xs flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <BookOpen size={15} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-base font-black text-[#0F172A] leading-none">
-                      {enrolledCourses.length}
-                    </div>
-                    <span className="text-[11.5px] text-[#64748B] font-semibold block truncate mt-0.5">Courses</span>
-                  </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:hidden">
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-3">
+                  <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Courses</span>
+                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-neutral-950">{enrolledCourses.length}</div>
                 </div>
-
-                {/* 2. Internships */}
-                <div className="p-2.5 rounded-xl bg-white border border-[#E2E8F0] shadow-xs flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <Briefcase size={15} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-base font-black text-[#0F172A] leading-none">
-                      {internships.length}
-                    </div>
-                    <span className="text-[11.5px] text-[#64748B] font-semibold block truncate mt-0.5">Internship</span>
-                  </div>
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-3">
+                  <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Internships</span>
+                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-neutral-950">{internships.length}</div>
                 </div>
-
-                {/* 3. Attendance */}
-                <div className="p-2.5 rounded-xl bg-white border border-[#E2E8F0] shadow-xs flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <CalendarCheck size={15} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-base font-black text-[#0F172A] leading-none">
-                      {studentProfile?.attendance || 96}%
-                    </div>
-                    <span className="text-[11.5px] text-[#64748B] font-semibold block truncate mt-0.5">Attendance</span>
-                  </div>
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-3">
+                  <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Attendance</span>
+                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-neutral-950">{studentProfile?.attendance || 96}%</div>
                 </div>
-
-                {/* 4. Score */}
-                <div className="p-2.5 rounded-xl bg-white border border-[#E2E8F0] shadow-xs flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <Award size={15} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-base font-black text-[#0F172A] leading-none">
-                      {studentProfile?.score || 95}/100
-                    </div>
-                    <span className="text-[11.5px] text-[#64748B] font-semibold block truncate mt-0.5">Score</span>
-                  </div>
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-3">
+                  <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Score</span>
+                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-neutral-950">{studentProfile?.score || 95}/100</div>
                 </div>
               </div>
 
-              {/* Desktop / Tablet View: 4 Top Metric Cards (hidden sm:grid) */}
-              <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
-                
-                {/* 1. Enrolled Courses */}
-                <div className="p-3.5 sm:p-5 rounded-2xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] space-y-2.5 sm:space-y-4">
-                  <div className="flex items-center gap-2 sm:gap-2.5 text-[12.5px] sm:text-xs font-semibold text-[#64748B]">
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#000000] text-white flex items-center justify-center shrink-0">
-                      <BookOpen size={14} className="sm:hidden" />
-                      <BookOpen size={16} className="hidden sm:block" />
-                    </div>
+              <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+                  <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
                     <span>Courses</span>
+                    <BookOpen size={14} className="text-neutral-400" />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">
+                  <div className="mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">
                     {enrolledCourses.length}
                   </div>
-                  <p className="text-[11.5px] sm:text-[12.5px] text-[#64748B] font-medium break-words">AI & Full Stack</p>
+                  <p className="mt-1 text-xs text-neutral-500">Active curriculum</p>
                 </div>
 
-                {/* 2. Active Internships */}
-                <div className="p-3.5 sm:p-5 rounded-2xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] space-y-2.5 sm:space-y-4">
-                  <div className="flex items-center gap-2 sm:gap-2.5 text-[12.5px] sm:text-xs font-semibold text-[#64748B]">
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#000000] text-white flex items-center justify-center shrink-0">
-                      <Briefcase size={14} className="sm:hidden" />
-                      <Briefcase size={16} className="hidden sm:block" />
-                    </div>
-                    <span>Internship</span>
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+                  <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                    <span>Internships</span>
+                    <Briefcase size={14} className="text-neutral-400" />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">
+                  <div className="mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">
                     {internships.length}
                   </div>
-                  <p className="text-[11.5px] sm:text-[12.5px] text-[#0066FF] font-semibold break-words">Sprint 04 active</p>
+                  <p className="mt-1 truncate text-xs text-neutral-500">{studentProfile?.domain || studentProfile?.course || 'Track active'}</p>
                 </div>
 
-                {/* 3. Academic Attendance */}
-                <div className="p-3.5 sm:p-5 rounded-2xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] space-y-2.5 sm:space-y-4">
-                  <div className="flex items-center gap-2 sm:gap-2.5 text-[12.5px] sm:text-xs font-semibold text-[#64748B]">
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#000000] text-white flex items-center justify-center shrink-0">
-                      <CalendarCheck size={14} className="sm:hidden" />
-                      <CalendarCheck size={16} className="hidden sm:block" />
-                    </div>
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+                  <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
                     <span>Attendance</span>
+                    <CalendarCheck size={14} className="text-neutral-400" />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">
+                  <div className="mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">
                     {studentProfile?.attendance || 96}%
                   </div>
-                  <p className="text-[11.5px] sm:text-[12.5px] text-emerald-600 font-semibold flex items-center gap-1 break-words">
-                    <CheckCircle2 size={11} /> Exemplary
+                  <p className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 size={12} /> Good standing
                   </p>
                 </div>
 
-                {/* 4. Verified Credentials */}
-                <div className="p-3.5 sm:p-5 rounded-2xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] space-y-2.5 sm:space-y-4">
-                  <div className="flex items-center gap-2 sm:gap-2.5 text-[12.5px] sm:text-xs font-semibold text-[#64748B]">
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#000000] text-white flex items-center justify-center shrink-0">
-                      <Award size={14} className="sm:hidden" />
-                      <Award size={16} className="hidden sm:block" />
-                    </div>
-                    <span>Score</span>
+                <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+                  <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                    <span>Evaluation</span>
+                    <Award size={14} className="text-neutral-400" />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">
+                  <div className="mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">
                     {studentProfile?.score || 95}/100
                   </div>
-                  <p className="text-[11.5px] sm:text-[12.5px] text-[#0066FF] font-medium break-words">{studentProfile?.degree || 'Verified Candidate'}</p>
+                  <p className="mt-1 truncate text-xs text-neutral-500">{studentProfile?.degree || 'Candidate'}</p>
                 </div>
               </div>
 
-              {/* Large Section: Active Internship & Cohort Operations (Ref Image 2 Middle Card) */}
-              <div className="p-6 rounded-2xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] space-y-5">
+              <div className="space-y-4 rounded-xl border border-neutral-200/80 bg-white p-5">
                 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                   <div>
-                    <h3 className="font-extrabold text-base text-[#0F172A] flex items-center gap-2">
-                      <Briefcase size={18} className="text-[#0F172A]" />
-                      <span>Active Internship & Cohort Roadmap</span>
+                    <h3 className="font-heading text-sm font-semibold text-neutral-950">
+                      Internship &amp; Cohort Details
                     </h3>
-                    <p className="text-xs text-[#64748B] mt-0.5">
-                      {studentProfile?.college || 'Mahendra Engineering College'} • {studentProfile?.batch || '2026 Academic Cohort'}
+                    <p className="mt-0.5 text-xs text-neutral-500">
+                      {studentProfile?.college || 'Atideto Academy'} · {studentProfile?.batch || '2026 Cohort'}
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-1 sm:pt-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button 
                       onClick={() => setActiveTab('courses')}
-                      className="px-3.5 py-2 sm:py-1.5 rounded-xl bg-[#000000] hover:bg-[#1E293B] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-neutral-950 px-3 text-xs font-medium text-white transition hover:bg-neutral-800 cursor-pointer"
                     >
                       <BookOpen size={13} />
-                      <span>View Curriculum Syllabus</span>
-                      <span>→</span>
+                      <span>Syllabus</span>
                     </button>
                     <button 
                       onClick={() => setActiveTab('attendance')}
-                      className="px-3.5 py-2 sm:py-1.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] text-xs font-bold transition cursor-pointer active:scale-95"
+                      className="inline-flex h-8 items-center rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 cursor-pointer"
                     >
-                      Sprint Tasks
+                      Tasks
                     </button>
                   </div>
                 </div>
 
-                {/* 4 Inner Stat Blocks */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-4">
                   
-                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
-                    <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
-                      Enrolled Track
+                  <div className="space-y-1 rounded-lg border border-neutral-200/80 bg-neutral-50/70 p-3.5">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                      Track
                     </span>
-                    <div className="text-base font-black text-[#0F172A] truncate">
-                      {studentProfile?.domain || studentProfile?.course || 'Full stack web development'}
+                    <div className="truncate font-heading text-sm font-semibold text-neutral-950">
+                      {studentProfile?.domain || studentProfile?.course || 'Full Stack Development'}
                     </div>
-                    <p className="text-[12.5px] text-[#0066FF] font-medium">{studentProfile?.internshipDuration || '3 Months'}</p>
+                    <p className="text-xs text-neutral-500">{studentProfile?.internshipDuration || '3 Months'}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
-                    <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
-                      Assigned Mentor
+                  <div className="space-y-1 rounded-lg border border-neutral-200/80 bg-neutral-50/70 p-3.5">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                      Mentor
                     </span>
-                    <div className="text-base font-black text-[#0F172A] truncate">
-                      {studentProfile?.mentor || 'Karthik Ramanathan'}
+                    <div className="truncate font-heading text-sm font-semibold text-neutral-950">
+                      {studentProfile?.mentor || 'Assigned Mentor'}
                     </div>
-                    <p className="text-[12.5px] text-[#64748B]">Atideto Lead Mentor</p>
+                    <p className="text-xs text-neutral-500">Program Lead</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
-                    <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
-                      Tuition Settlement
+                  <div className="space-y-1 rounded-lg border border-neutral-200/80 bg-neutral-50/70 p-3.5">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                      Fees
                     </span>
-                    <div className={`text-base font-black truncate ${
+                    <div className={`truncate font-heading text-sm font-semibold ${
                       (studentProfile?.paymentStatus || '').toLowerCase().includes('due')
-                        ? 'text-amber-600'
-                        : 'text-emerald-600'
+                        ? 'text-amber-700'
+                        : 'text-emerald-700'
                     }`}>
-                      {studentProfile?.paymentStatus || 'Pending Admin Decision'}
+                      {studentProfile?.paymentStatus || 'Pending'}
                     </div>
-                    <p className="text-[12.5px] text-[#64748B]">Paid: {studentProfile?.feePaid || '₹0'} of {studentProfile?.feeTotal || 'To Be Decided by Admin'}</p>
+                    <p className="text-xs text-neutral-500 tabular-nums">Paid {studentProfile?.feePaid || '₹0'} / {studentProfile?.feeTotal || 'TBD'}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
-                    <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#64748B]">
-                      Academic Standing
+                  <div className="space-y-1 rounded-lg border border-neutral-200/80 bg-neutral-50/70 p-3.5">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                      Standing
                     </span>
-                    <div className="text-base font-black text-emerald-600">
-                      {studentProfile?.score || 95}/100 Grade
+                    <div className="font-heading text-sm font-semibold tabular-nums text-emerald-700">
+                      {studentProfile?.score || 95}/100
                     </div>
-                    <p className="text-[12.5px] text-[#64748B]">Attendance: {studentProfile?.attendance || 96}%</p>
+                    <p className="text-xs text-neutral-500 tabular-nums">Attendance {studentProfile?.attendance || 96}%</p>
                   </div>
 
                 </div>
               </div>
 
-              {/* Lower Section: Graphical Analytic Insights Engine (Ungrouped & Grouped Visuals) */}
               <div className="space-y-5">
-                <GraphicalRepresentationAnalytics
-                  currentPane="overview"
-                  students={cohortStudents}
-                  courses={enrolledCourses}
-                  internships={internships}
-                  titleOverride="Student Learning Analytic Insights"
-                />
+                <Suspense fallback={<div className="rounded-xl border border-neutral-200/80 bg-white p-6 text-xs text-neutral-500">Loading analytics...</div>}>
+                  <GraphicalRepresentationAnalytics
+                    currentPane="overview"
+                    students={cohortStudents}
+                    courses={enrolledCourses}
+                    internships={internships}
+                    titleOverride="Learning Progress"
+                  />
+                </Suspense>
               </div>
 
-              {/* Course Tracks & Video Lectures Table with Slide-Over Drawer Launch */}
-              <div className="p-6 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-extrabold text-base text-[#0F172A]">My Enrolled Courses & Curriculum</h3>
-                    <p className="text-xs text-[#64748B]">Click any course to inspect the complete week-by-week curriculum as in the Website</p>
-                  </div>
+              <div className="overflow-hidden rounded-xl border border-neutral-200/80 bg-white">
+                <div className="flex items-center justify-between border-b border-neutral-200/80 px-5 py-3.5">
+                  <h3 className="font-heading text-sm font-semibold text-neutral-950">Enrolled Courses</h3>
                   <button 
                     onClick={() => setActiveTab('courses')}
-                    className="text-xs font-bold text-[#0F172A] hover:underline cursor-pointer"
+                    className="text-xs font-medium text-neutral-700 hover:text-neutral-950 hover:underline cursor-pointer"
                   >
-                    View All Enrolled Courses →
+                    View all →
                   </button>
                 </div>
 
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[760px] text-left text-xs">
                     <thead>
-                      <tr className="border-b border-[#E2E8F0] text-[#64748B] font-bold text-[12.5px] uppercase tracking-wider">
-                        <th className="py-3 px-4">PROGRAM TITLE & BATCH</th>
-                        <th className="py-3 px-4">TYPE</th>
-                        <th className="py-3 px-4">SCHEDULE & DURATION</th>
-                        <th className="py-3 px-4">FEE (₹)</th>
-                        <th className="py-3 px-4">ENROLLMENT CAPACITY</th>
-                        <th className="py-3 px-4">STATUS</th>
-                        <th className="py-3 px-4 text-right">ACTIONS</th>
+                      <tr className="border-b border-neutral-200/80 bg-neutral-50/70 text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                        <th className="px-4 py-2.5">Program</th>
+                        <th className="px-4 py-2.5">Type</th>
+                        <th className="px-4 py-2.5">Duration</th>
+                        <th className="px-4 py-2.5">Fee</th>
+                        <th className="px-4 py-2.5">Progress</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5 text-right">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#F1F5F9]">
+                    <tbody className="divide-y divide-neutral-100">
                       {enrolledCourses.map((c) => (
                         <tr
                           key={c.id}
@@ -1342,52 +1285,47 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                             title: c.title,
                             data: c
                           })}
-                          className="hover:bg-[#F8FAFC] transition cursor-pointer"
+                          className="transition hover:bg-neutral-50/70 cursor-pointer"
                         >
-                          <td className="py-3.5 px-4">
-                            <span className="font-bold text-sm text-[#0F172A] block">{c.title}</span>
-                            <span className="text-[12.5px] text-[#64748B] block mt-0.5">
-                              Batch: {c.batch}
+                          <td className="px-4 py-3">
+                            <span className="block text-sm font-medium text-neutral-950">{c.title}</span>
+                            <span className="mt-0.5 block text-xs text-neutral-500">
+                              {c.batch}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4">
-                            <span className="border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] px-2.5 py-1 rounded text-[11.5px] font-bold tracking-wider uppercase inline-block">
-                              TRAINING
+                          <td className="px-4 py-3">
+                            <span className="inline-block rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] font-medium uppercase text-neutral-700">
+                              Training
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-[#0F172A] text-xs">
-                            <span className="font-semibold block">01 Sept 2026</span>
-                            <span className="text-[12.5px] text-[#64748B] block">{c.duration}</span>
+                          <td className="px-4 py-3 text-xs text-neutral-700 tabular-nums">
+                            {c.duration}
                           </td>
-                          <td className="py-3.5 px-4 font-bold text-sm text-[#0F172A]">
-                            {studentProfile?.feeTotal || 'Admin Decided'}
+                          <td className="px-4 py-3 text-xs font-semibold tabular-nums text-neutral-950">
+                            {studentProfile?.feeTotal || 'TBD'}
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="space-y-1 min-w-[110px]">
-                              <div className="text-xs font-bold text-[#0F172A] flex justify-between">
+                          <td className="px-4 py-3">
+                            <div className="min-w-[110px] space-y-1">
+                              <div className="flex justify-between text-xs font-medium tabular-nums text-neutral-900">
                                 <span>{c.progress}%</span>
-                                <span className="text-[11.5px] text-[#64748B] font-normal">Syllabus</span>
                               </div>
-                              <div className="h-1.5 w-24 bg-[#E2E8F0] rounded-full overflow-hidden">
+                              <div className="h-1.5 w-24 overflow-hidden rounded-full bg-neutral-100">
                                 <div
-                                  className="h-full bg-black rounded-full"
+                                  className="h-full rounded-full bg-neutral-900"
                                   style={{ width: `${c.progress}%` }}
                                 />
                               </div>
                             </div>
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] shadow-2xs">
-                              <span>Active</span>
-                              <ChevronDown size={12} className="text-[#64748B]" />
-                            </div>
+                          <td className="px-4 py-3">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                              Active
+                            </span>
                           </td>
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <span className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] transition">
-                                <ExternalLink size={14} />
-                              </span>
-                            </div>
+                          <td className="px-4 py-3 text-right">
+                            <span className="inline-flex rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-950">
+                              <ExternalLink size={14} />
+                            </span>
                           </td>
                         </tr>
                       ))}
@@ -2141,7 +2079,7 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                         ({studentSelectedDoc === 'offer-letter' ? studentProfile?.offerNo || 'ZF/2026/INT/001' : studentProfile?.certId || 'AT-IC-MER-2026-0001'})
                       </span>
                       <span className="px-2 py-0.5 rounded-full text-[11.5px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30">
-                        {isLandscape ? '1414×1000 Reference' : studentSelectedDoc === 'attendance' ? '850×1202 Reference' : '850×1277 Reference'}
+                        {isLandscape ? '1414×1000 Reference' : '850×1202 Reference'}
                       </span>
                     </div>
 
@@ -2183,67 +2121,70 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                       }}
                       className="shrink-0 bg-white"
                     >
-                      {studentSelectedDoc === 'certificate' && (
-                        <AuthenticCertificateCanvas
-                          containerRef={studentCertRef}
-                          data={{
-                            name: studentProfile?.name || 'SURESH KUMAR D',
-                            college: studentProfile?.college || 'Mahendra College of Engineering',
-                            id: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
-                            domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-                            startDate: studentProfile?.startDate || '2026-09-14',
-                            endDate: studentProfile?.endDate || '2026-10-14',
-                            duration: studentProfile?.duration || '30 Days',
-                            issueDate: studentProfile?.issueDate || '2026-10-14',
-                            certId: studentProfile?.certId || 'ATD-INT-2026-0001'
-                          }}
-                          scale={certEffScale}
-                        />
-                      )}
+                      <Suspense fallback={<div className="p-12 text-center text-xs font-semibold text-slate-500">Loading credential renderer...</div>}>
+                        {studentSelectedDoc === 'certificate' && (
+                          <AuthenticCertificateCanvas
+                            containerRef={studentCertRef}
+                            data={{
+                              name: studentProfile?.name || 'SURESH KUMAR D',
+                              college: studentProfile?.college || 'Mahendra College of Engineering',
+                              id: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
+                              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+                              projectTitle: studentProfile?.project || studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+                              startDate: studentProfile?.startDate || '2026-09-14',
+                              endDate: studentProfile?.endDate || '2026-10-14',
+                              duration: studentProfile?.duration || '30 Days',
+                              issueDate: studentProfile?.issueDate || '2026-10-14',
+                              certId: studentProfile?.certId || 'ATD-INT-2026-0001'
+                            }}
+                            scale={certEffScale}
+                          />
+                        )}
 
-                      {studentSelectedDoc === 'offer-letter' && (
-                        <AuthenticOfferLetterCanvas
-                          containerRef={studentOfferRef}
-                          data={{
-                            studentName: studentProfile?.name || 'SURESH KUMAR D',
-                            collegeName: studentProfile?.college || 'Mahendra College of Engineering',
-                            studentEmail: studentProfile?.email || 'sureshkumard706@gmail.com',
-                            studentPhone: studentProfile?.phone || '+91 90473 33741',
-                            domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-                            duration: studentProfile?.duration || '30 Days',
-                            startDate: studentProfile?.startDate || '2026-09-14',
-                            endDate: studentProfile?.endDate || '2026-10-14',
-                            offerLetterNo: studentProfile?.offerNo || 'ATD-OFL-2026-0001',
-                            issueDate: studentProfile?.issueDate || '2026-10-14',
-                            salutation: 'Mr.',
-                            mode: 'Offline'
-                          }}
-                          scale={certEffScale}
-                        />
-                      )}
+                        {studentSelectedDoc === 'offer-letter' && (
+                          <AuthenticOfferLetterCanvas
+                            containerRef={studentOfferRef}
+                            data={{
+                              studentName: studentProfile?.name || 'SURESH KUMAR D',
+                              collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+                              studentEmail: studentProfile?.email || 'sureshkumard706@gmail.com',
+                              studentPhone: studentProfile?.phone || '+91 90473 33741',
+                              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+                              duration: studentProfile?.duration || '30 Days',
+                              startDate: studentProfile?.startDate || '2026-09-14',
+                              endDate: studentProfile?.endDate || '2026-10-14',
+                              offerLetterNo: studentProfile?.offerNo || 'ATD-OFL-2026-0001',
+                              issueDate: studentProfile?.issueDate || '2026-10-14',
+                              salutation: 'Mr.',
+                              mode: 'Offline'
+                            }}
+                            scale={certEffScale}
+                          />
+                        )}
 
-                      {studentSelectedDoc === 'attendance' && (
-                        <AuthenticAttendanceCertificateCanvas
-                          containerRef={studentAttendanceRef}
-                          data={{
-                            studentName: studentProfile?.name || 'SURESH KUMAR D',
-                            collegeName: studentProfile?.college || 'Mahendra College of Engineering',
-                            department: studentProfile?.degree || 'B.Tech Information Technology',
-                            registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
-                            domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-                            duration: studentProfile?.duration || '30 Days',
-                            startDate: studentProfile?.startDate || '2026-09-14',
-                            endDate: studentProfile?.endDate || '2026-10-14',
-                            totalDays: 26,
-                            totalWorkingDays: 26,
-                            presentDays: 26,
-                            attendancePct: '100%',
-                            certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
-                            issueDate: studentProfile?.issueDate || '2026-10-14'
-                          }}
-                          scale={certEffScale}
-                        />
-                      )}
+                        {studentSelectedDoc === 'attendance' && (
+                          <AuthenticAttendanceCertificateCanvas
+                            containerRef={studentAttendanceRef}
+                            data={{
+                              studentName: studentProfile?.name || 'SURESH KUMAR D',
+                              collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+                              department: studentProfile?.degree || 'B.Tech Information Technology',
+                              registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
+                              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+                              duration: studentProfile?.duration || '30 Days',
+                              startDate: studentProfile?.startDate || '2026-09-14',
+                              endDate: studentProfile?.endDate || '2026-10-14',
+                              totalDays: 26,
+                              totalWorkingDays: 26,
+                              presentDays: 26,
+                              attendancePct: '100%',
+                              certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
+                              issueDate: studentProfile?.issueDate || '2026-10-14'
+                            }}
+                            scale={certEffScale}
+                          />
+                        )}
+                      </Suspense>
                     </div>
                   </div>
                 </div>
@@ -2323,12 +2264,46 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
           {/* TAB 7: PAYMENT RECEIPTS & INVOICES                                */}
           {/* ───────────────────────────────────────────────────────────────── */}
           {activeTab === 'payments' && (() => {
-            const feeTotalNum = parseInt((studentProfile?.feeTotal || '0').replace(/[^0-9]/g, ''), 10) || 0;
-            const feePaidNum = parseInt((studentProfile?.feePaid || '0').replace(/[^0-9]/g, ''), 10) || 0;
-            const feeDueNum = Math.max(0, feeTotalNum - feePaidNum);
-            const status = studentProfile?.paymentStatus || (feeTotalNum === 0 ? 'Pending Admin Decision' : feeDueNum === 0 ? 'Paid in Full' : feePaidNum > 0 ? 'Partial Paid' : 'Payment Due');
-            const paidPercent = feeTotalNum > 0 ? Math.min(100, Math.round((feePaidNum / feeTotalNum) * 100)) : 0;
-            const duePercent = Math.max(0, 100 - paidPercent);
+            const isFeeWaived = Boolean((studentProfile as any)?.feeWaived);
+            const hasAssignedPaise =
+              (studentProfile as any)?.assignedFeePaise !== null &&
+              (studentProfile as any)?.assignedFeePaise !== undefined;
+            const feeTotalNum = isFeeWaived
+              ? 0
+              : hasAssignedPaise
+              ? Number((studentProfile as any).assignedFeePaise) / 100
+              : parseCurrencyNumber(studentProfile?.feeTotal);
+            const feePaidNum =
+              (studentProfile as any)?.paidAmountPaise !== undefined &&
+              (studentProfile as any)?.paidAmountPaise !== null
+                ? Number((studentProfile as any).paidAmountPaise) / 100
+                : parseCurrencyNumber(studentProfile?.feePaid);
+            const isFeeNotSet = !isFeeWaived && !hasAssignedPaise && feeTotalNum === 0;
+            const feeDueNum =
+              isFeeWaived || isFeeNotSet ? 0 : Math.max(0, Number((feeTotalNum - feePaidNum).toFixed(2)));
+            const status = isFeeWaived
+              ? 'Waived'
+              : isFeeNotSet
+              ? 'Fee Not Set'
+              : studentProfile?.paymentStatus ||
+                (feeDueNum === 0 ? 'Paid in Full' : feePaidNum > 0 ? 'Partial Paid' : 'Payment Due');
+            const paidPercent =
+              feeTotalNum > 0
+                ? Math.min(100, Math.round((feePaidNum / feeTotalNum) * 100))
+                : isFeeWaived
+                ? 100
+                : 0;
+            const duePercent = isFeeWaived || isFeeNotSet ? 0 : Math.max(0, 100 - paidPercent);
+            const formatFeeRupees = (amt: number) =>
+              `₹${amt.toLocaleString('en-IN', {
+                minimumFractionDigits: Number.isInteger(amt) ? 0 : 2,
+                maximumFractionDigits: 2,
+              })}`;
+            const feeTotalDisplay = isFeeWaived
+              ? 'Waived (₹0)'
+              : feeTotalNum > 0
+              ? formatFeeRupees(feeTotalNum)
+              : 'To Be Decided by Admin';
 
             return (
               <div className="space-y-6 max-w-7xl mx-auto">
@@ -2359,20 +2334,28 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
                     <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Internship Program Fee</span>
-                    <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">{feeTotalNum > 0 ? `₹${feeTotalNum.toLocaleString('en-IN')}` : (studentProfile?.feeTotal || 'To Be Decided by Admin')}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">{feeTotalDisplay}</div>
                     <p className="text-[12.5px] text-[#64748B]">Approved Academic Track</p>
                   </div>
                   <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
                     <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Amount Paid</span>
-                    <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">₹{feePaidNum.toLocaleString('en-IN')}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">{formatFeeRupees(feePaidNum)}</div>
                     <p className="text-[12.5px] text-[#64748B]">{paidPercent}% Paid • {status}</p>
                   </div>
                   <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
                     <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Due Balance</span>
                     <div className="text-2xl sm:text-3xl font-black text-[#0F172A]">
-                      ₹{feeDueNum.toLocaleString('en-IN')}
+                      {formatFeeRupees(feeDueNum)}
                     </div>
-                    <p className="text-[12.5px] text-[#64748B]">{feeDueNum === 0 ? 'Zero Outstanding Balance' : `${duePercent}% Balance Due`}</p>
+                    <p className="text-[12.5px] text-[#64748B]">
+                      {isFeeWaived
+                        ? 'Fee Waived by Administration'
+                        : isFeeNotSet
+                        ? 'Fee Not Yet Assigned'
+                        : feeDueNum === 0
+                        ? 'Zero Outstanding Balance'
+                        : `${duePercent}% Balance Due`}
+                    </p>
                   </div>
                 </div>
 
@@ -2410,15 +2393,23 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                             </td>
                             <td className="py-3.5 px-4 text-[#0F172A] text-xs">
                               <span className="font-semibold block">{studentProfile?.duration || '3 Months'}</span>
-                              <span className="text-[12.5px] text-[#64748B] block">Tax Invoice Cleared</span>
+                              <span className="text-[12.5px] text-[#64748B] block">
+                                {isFeeWaived
+                                  ? 'Fee Waived'
+                                  : isFeeNotSet
+                                  ? 'Awaiting Fee Assignment'
+                                  : feeDueNum === 0
+                                  ? 'Tax Invoice Cleared'
+                                  : `Balance Due: ${formatFeeRupees(feeDueNum)}`}
+                              </span>
                             </td>
                             <td className="py-3.5 px-4 font-bold text-sm text-[#0F172A]">
-                              {feeTotalNum > 0 ? `₹${feeTotalNum.toLocaleString('en-IN')}` : (studentProfile?.feeTotal || 'To Be Decided by Admin')}
+                              {feeTotalDisplay}
                             </td>
                             <td className="py-3.5 px-4">
                               <div className="space-y-1 min-w-[110px]">
                                 <div className="text-xs font-bold text-[#0F172A] flex justify-between">
-                                  <span>₹{feePaidNum.toLocaleString('en-IN')}</span>
+                                  <span>{formatFeeRupees(feePaidNum)}</span>
                                   <span className="text-[11.5px] text-[#64748B] font-normal">{paidPercent}%</span>
                                 </div>
                                 <div className="h-1.5 w-24 bg-[#E2E8F0] rounded-full overflow-hidden">
@@ -2479,15 +2470,15 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                         <div className="space-y-1.5 pt-2 border-t border-[#F1F5F9] text-xs">
                           <div className="flex justify-between">
                             <span className="text-[#64748B]">Total Fee:</span>
-                            <span className="font-bold text-[#0F172A]">{feeTotalNum > 0 ? `₹${feeTotalNum.toLocaleString('en-IN')}` : (studentProfile?.feeTotal || 'To Be Decided by Admin')}</span>
+                            <span className="font-bold text-[#0F172A]">{feeTotalDisplay}</span>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-[#64748B]">Amount Paid:</span>
-                            <span className="font-bold text-[#0F172A]">₹{feePaidNum.toLocaleString('en-IN')}</span>
+                            <span className="font-bold text-[#0F172A]">{formatFeeRupees(feePaidNum)}</span>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-[#64748B]">Due Balance:</span>
-                            <span className="font-bold text-[#0F172A]">₹{feeDueNum.toLocaleString('en-IN')}</span>
+                            <span className="font-bold text-[#0F172A]">{formatFeeRupees(feeDueNum)}</span>
                           </div>
                           <div className="h-1.5 w-full bg-[#E2E8F0] rounded-full overflow-hidden">
                             <div className="h-full bg-black rounded-full" style={{ width: `${paidPercent}%` }} />
@@ -2678,6 +2669,7 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                         description: l.description || 'Hands-on practical lecture, source code walkthrough, and system architecture.'
                       }))
                     }));
+                    const { generateCurriculumPDF } = await import('@/utils/curriculumPdfGenerator');
                     await generateCurriculumPDF(cur.title, cur.duration, cur.category, pdfModules);
                     toast.success('Official Atideto Curriculum PDF generated and downloaded!');
                   } catch (err) {
@@ -3084,75 +3076,84 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
       )}
 
       {/* 4-STEPPER REGISTRATION MODAL FOR REGISTERING COURSES / INTERNSHIPS */}
-      <StepperRegistrationModal
-        isOpen={isRegisterModalOpen}
-        onClose={() => setIsRegisterModalOpen(false)}
-        initialType="Internship"
-        onSuccess={(newRecord) => {
-          setInternships(prev => [{
-            id: newRecord.applicationId,
-            title: `${newRecord.selectedProgramTitle} Internship`,
-            company: 'Atideto Technologies Labs',
-            role: 'Associate Engineering Intern',
-            duration: newRecord.duration,
-            mentor: 'Atideto Senior Engineering Lead',
-            stipend: 'Standard Cohort',
-            status: 'Enrolled & Verified',
-            score: 100,
-            deliverables: 'Commercial Capstone Software & Milestone Defense',
-            tools: ['Python', 'React', 'Docker'],
-            area: ['Engineering', 'Hands-on', 'Capstone']
-          }, ...prev]);
-        }}
-      />
+      {isRegisterModalOpen && (
+        <Suspense fallback={null}>
+          <StepperRegistrationModal
+            isOpen={isRegisterModalOpen}
+            onClose={() => setIsRegisterModalOpen(false)}
+            initialType="Internship"
+            onSuccess={(newRecord) => {
+              setInternships(prev => [{
+                id: newRecord.applicationId,
+                title: `${newRecord.selectedProgramTitle} Internship`,
+                company: 'Atideto Technologies Labs',
+                role: 'Associate Engineering Intern',
+                duration: newRecord.duration,
+                mentor: 'Atideto Senior Engineering Lead',
+                stipend: 'Standard Cohort',
+                status: 'Enrolled & Verified',
+                score: 100,
+                deliverables: 'Commercial Capstone Software & Milestone Defense',
+                tools: ['Python', 'React', 'Docker'],
+                area: ['Engineering', 'Hands-on', 'Capstone']
+              }, ...prev]);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Full-Screen Certificate Modal Popup */}
-      <FullScreenCertificateModal
-        isOpen={showFullViewModal}
-        onClose={() => setShowFullViewModal(false)}
-        docType={studentSelectedDoc}
-        data={{
-          name: studentProfile?.name || 'SURESH KUMAR D',
-          college: studentProfile?.college || 'Mahendra College of Engineering',
-          id: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
-          domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-          startDate: studentProfile?.startDate || '2026-09-14',
-          endDate: studentProfile?.endDate || '2026-10-14',
-          duration: studentProfile?.duration || '30 Days',
-          issueDate: studentProfile?.issueDate || '2026-10-14',
-          certId: studentProfile?.certId || 'ATD-INT-2026-0001'
-        }}
-        offerLetterData={{
-          studentName: studentProfile?.name || 'SURESH KUMAR D',
-          collegeName: studentProfile?.college || 'Mahendra College of Engineering',
-          studentEmail: studentProfile?.email || 'sureshkumard706@gmail.com',
-          studentPhone: studentProfile?.phone || '+91 90473 33741',
-          domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-          duration: studentProfile?.duration || '30 Days',
-          startDate: studentProfile?.startDate || '2026-09-14',
-          endDate: studentProfile?.endDate || '2026-10-14',
-          offerLetterNo: studentProfile?.offerNo || 'ATD-OFL-2026-0001',
-          issueDate: studentProfile?.issueDate || '2026-10-14',
-          salutation: 'Mr.',
-          mode: 'Offline'
-        }}
-        attendanceData={{
-          studentName: studentProfile?.name || 'SURESH KUMAR D',
-          collegeName: studentProfile?.college || 'Mahendra College of Engineering',
-          department: studentProfile?.degree || 'B.Tech Information Technology',
-          registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
-          domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-          duration: studentProfile?.duration || '30 Days',
-          startDate: studentProfile?.startDate || '2026-09-14',
-          endDate: studentProfile?.endDate || '2026-10-14',
-          totalDays: 26,
-          totalWorkingDays: 26,
-          presentDays: 26,
-          attendancePct: '100%',
-          certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
-          issueDate: studentProfile?.issueDate || '2026-10-14'
-        }}
-      />
+      {showFullViewModal && (
+        <Suspense fallback={null}>
+          <FullScreenCertificateModal
+            isOpen={showFullViewModal}
+            onClose={() => setShowFullViewModal(false)}
+            docType={studentSelectedDoc}
+            data={{
+              name: studentProfile?.name || 'SURESH KUMAR D',
+              college: studentProfile?.college || 'Mahendra College of Engineering',
+              id: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
+              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+              projectTitle: studentProfile?.project || studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+              startDate: studentProfile?.startDate || '2026-09-14',
+              endDate: studentProfile?.endDate || '2026-10-14',
+              duration: studentProfile?.duration || '30 Days',
+              issueDate: studentProfile?.issueDate || '2026-10-14',
+              certId: studentProfile?.certId || 'ATD-INT-2026-0001'
+            }}
+            offerLetterData={{
+              studentName: studentProfile?.name || 'SURESH KUMAR D',
+              collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+              studentEmail: studentProfile?.email || 'sureshkumard706@gmail.com',
+              studentPhone: studentProfile?.phone || '+91 90473 33741',
+              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+              duration: studentProfile?.duration || '30 Days',
+              startDate: studentProfile?.startDate || '2026-09-14',
+              endDate: studentProfile?.endDate || '2026-10-14',
+              offerLetterNo: studentProfile?.offerNo || 'ATD-OFL-2026-0001',
+              issueDate: studentProfile?.issueDate || '2026-10-14',
+              salutation: 'Mr.',
+              mode: 'Offline'
+            }}
+            attendanceData={{
+              studentName: studentProfile?.name || 'SURESH KUMAR D',
+              collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+              department: studentProfile?.degree || 'B.Tech Information Technology',
+              registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
+              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+              duration: studentProfile?.duration || '30 Days',
+              startDate: studentProfile?.startDate || '2026-09-14',
+              endDate: studentProfile?.endDate || '2026-10-14',
+              totalDays: 26,
+              totalWorkingDays: 26,
+              presentDays: 26,
+              attendancePct: '100%',
+              certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
+              issueDate: studentProfile?.issueDate || '2026-10-14'
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* ═════════════════════════════════════════════════════════════════════ */}
       {/* APPLE / ANDROID NATIVE MOBILE BOTTOM NAVIGATION DOCK (md:hidden)      */}
@@ -3518,23 +3519,23 @@ function StudentSidebarItem({
     <button
       onClick={onClick}
       title={collapsed ? label : undefined}
-      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl transition text-left cursor-pointer ${
+      className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition cursor-pointer ${
         active 
-          ? 'bg-[#F1F5F9] text-[#000000] font-bold shadow-2xs' 
-          : 'text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+          ? 'bg-neutral-950 font-medium text-white' 
+          : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950'
       }`}
     >
-      <span className={active ? 'text-[#000000]' : 'text-[#64748B]'}>{icon}</span>
+      <span className={active ? 'text-white' : 'text-neutral-500'}>{icon}</span>
       {!collapsed && (
-        <span className="flex-1 truncate tracking-tight text-xs">{label}</span>
+        <span className="flex-1 truncate text-xs">{label}</span>
       )}
       {!collapsed && count && (
-        <span className={`text-[11.5px] px-1.5 py-0.2 rounded font-bold ${active ? 'bg-black text-white' : 'bg-[#E2E8F0] text-[#475569]'}`}>
+        <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${active ? 'bg-white/15 text-white' : 'bg-neutral-100 text-neutral-600'}`}>
           {count}
         </span>
       )}
       {!collapsed && badge && (
-        <span className="text-[10px] px-1.5 py-0.2 rounded font-extrabold bg-[#0066FF]/10 text-[#0066FF] border border-[#0066FF]/20 uppercase">
+        <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium uppercase text-neutral-600">
           {badge}
         </span>
       )}

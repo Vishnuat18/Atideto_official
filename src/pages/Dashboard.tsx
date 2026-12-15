@@ -1,9 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useAuth, checkIsAdmin } from '@/hooks/useAuth';
+import { hasAuthToken, parseAuthTokenPayload, getAuthToken } from '@/lib/authToken';
 import SEO from '@/components/seo/SEO';
-import StudentBlackWhiteDashboard from '@/components/dashboard/StudentBlackWhiteDashboard';
-import AdminErpDashboard from '@/components/dashboard/AdminErpDashboard';
+import LogoLoader from '@/components/ui/LogoLoader';
 import { useLocation, useSearchParams, Navigate } from 'react-router-dom';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
+
+const StudentBlackWhiteDashboard = lazyWithRetry(() => import('@/components/dashboard/StudentBlackWhiteDashboard'));
+const AdminErpDashboard = lazyWithRetry(() => import('@/components/dashboard/AdminErpDashboard'));
 
 interface DashboardProps {
   forcedMode?: 'student' | 'admin';
@@ -14,10 +18,8 @@ export default function Dashboard({ forcedMode }: DashboardProps) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
 
-  // Dashboard uses the full viewport at 100% scale (no forced down-scaling).
   useEffect(() => {
     const root = document.documentElement;
-
     const applyResponsiveLayout = () => {
       if (window.innerWidth >= 1024) {
         root.classList.add('dashboard-80-view');
@@ -39,79 +41,62 @@ export default function Dashboard({ forcedMode }: DashboardProps) {
     };
   }, []);
 
-  // Determine initial view mode
+  const tokenValid = hasAuthToken();
+  const tokenPayload = tokenValid ? parseAuthTokenPayload(getAuthToken()) : null;
+
+  const effectiveUser =
+    user ||
+    (tokenPayload
+      ? {
+          uid: tokenPayload.uid || 'usr-student',
+          name: tokenPayload.name || tokenPayload.email || 'User',
+          email: tokenPayload.email || null,
+          role: tokenPayload.role || 'student',
+          memberId: tokenPayload.memberId ?? null,
+          financeRole: tokenPayload.financeRole ?? null,
+        }
+      : null);
+
+  const isPrivilegedAdmin = Boolean(
+    effectiveUser &&
+      tokenValid &&
+      (checkIsAdmin(tokenPayload?.email || effectiveUser.email, tokenPayload?.role || effectiveUser.role) ||
+        effectiveUser.role === 'staff')
+  );
+
   const [viewMode, setViewMode] = useState<'student' | 'admin'>(() => {
-    if (forcedMode) return forcedMode;
-    if (location.pathname.startsWith('/admin')) return 'admin';
+    if (forcedMode === 'admin' || location.pathname.startsWith('/admin')) {
+      return isPrivilegedAdmin ? 'admin' : 'student';
+    }
+    if (forcedMode === 'student') return 'student';
     const queryMode = searchParams.get('mode') || searchParams.get('view');
-    if (queryMode === 'admin') return 'admin';
+    if (queryMode === 'admin' && isPrivilegedAdmin) return 'admin';
     if (queryMode === 'student') return 'student';
-
-    const saved = localStorage.getItem('atideto_dashboard_mode');
-    if (saved === 'admin' || saved === 'student') return saved;
-
-    return checkIsAdmin(user?.email, user?.role) ? 'admin' : 'student';
+    return isPrivilegedAdmin ? 'admin' : 'student';
   });
 
-  // Keep in sync if path changes or forcedMode changes
   useEffect(() => {
-    if (forcedMode === 'admin' || location.pathname.startsWith('/admin')) {
+    if ((forcedMode === 'admin' || location.pathname.startsWith('/admin')) && isPrivilegedAdmin) {
       setViewMode('admin');
-      localStorage.setItem('atideto_dashboard_mode', 'admin');
-    } else if (forcedMode === 'student') {
+    } else if (forcedMode === 'student' || !isPrivilegedAdmin) {
       setViewMode('student');
     }
-  }, [forcedMode, location.pathname]);
+  }, [forcedMode, location.pathname, isPrivilegedAdmin]);
 
-  // Admin route determination
-  const isAdminRoute = forcedMode === 'admin' ||
-    location.pathname.startsWith('/admin') ||
-    viewMode === 'admin' ||
-    (typeof window !== 'undefined' && localStorage.getItem('atideto_dashboard_mode') === 'admin');
+  const effectiveMode = viewMode === 'admin' && isPrivilegedAdmin ? 'admin' : 'student';
 
-  // Default admin profile when entering admin mode directly
-  const defaultAdminUser = {
-    uid: 'usr-admin-01',
-    id: 1,
-    name: 'Administrator',
-    email: 'admin@atideto.in',
-    role: 'admin',
-    provider: 'local'
-  };
-
-  // Require legitimate authenticated user (with fallback for admin panel)
-  let effectiveUser = user;
-  if (!effectiveUser && typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem('atideto_sql_user');
-      if (saved) effectiveUser = JSON.parse(saved);
-    } catch { /* ignore */ }
-  }
-
-  if (!effectiveUser && isAdminRoute) {
-    effectiveUser = defaultAdminUser;
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('atideto_sql_user', JSON.stringify(defaultAdminUser));
-        localStorage.setItem('atideto_dashboard_mode', 'admin');
-      } catch { /* ignore */ }
-    }
-  }
-
-  // Prevent non-admin user from viewing admin mode
-  const isAdmin = isAdminRoute || checkIsAdmin(effectiveUser?.email, effectiveUser?.role);
-
-  const effectiveMode = (viewMode === 'admin' && !isAdmin) ? 'student' : viewMode;
-
-  // Always start from the top when dashboard mounts or switches mode - avoid resetting on search params
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
   }, [effectiveMode, location.pathname]);
 
-  if (!effectiveUser) {
-    return <Navigate to="/login" replace />;
+  if (!effectiveUser || !tokenValid) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if ((forcedMode === 'admin' || location.pathname.startsWith('/admin')) && !isPrivilegedAdmin) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return (
@@ -123,21 +108,25 @@ export default function Dashboard({ forcedMode }: DashboardProps) {
     >
       {effectiveMode === 'admin' ? (
         <>
-          <SEO 
-            title="Atideto Technologies ERP • Admin Management Suite" 
-            description="Enterprise resource planning, students directory, certificates, and registrations for Atideto Technologies." 
-            noindex={true} 
+          <SEO
+            title="Atideto Technologies ERP • Admin Management Suite"
+            description="Enterprise resource planning, students directory, certificates, and registrations for Atideto Technologies."
+            noindex={true}
           />
-          <AdminErpDashboard user={effectiveUser} />
+          <Suspense fallback={<LogoLoader size="fullscreen" />}>
+            <AdminErpDashboard user={effectiveUser} />
+          </Suspense>
         </>
       ) : (
         <>
-          <SEO 
-            title="Student Learning Dashboard | Atideto" 
-            description="Track your course lectures, video modules, weekly learning statistics, and verified internships." 
-            noindex={true} 
+          <SEO
+            title="Student Learning Dashboard | Atideto"
+            description="Track your course lectures, video modules, weekly learning statistics, and verified internships."
+            noindex={true}
           />
-          <StudentBlackWhiteDashboard user={effectiveUser} />
+          <Suspense fallback={<LogoLoader size="fullscreen" />}>
+            <StudentBlackWhiteDashboard user={effectiveUser} />
+          </Suspense>
         </>
       )}
     </div>

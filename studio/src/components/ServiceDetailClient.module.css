@@ -1,0 +1,579 @@
+.page {
+  overflow-x: clip;
+}
+
+.kicker {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--accent-bright);
+}
+
+/* SECTION A — Service Hero */
+.heroSection {
+  padding-block: clamp(28px, 4vw, 48px) clamp(48px, 6vw, 84px);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: clamp(20px, 2.5vw, 32px);
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.breadcrumbLink {
+  color: var(--text-secondary);
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.breadcrumbLink:hover {
+  color: var(--text-primary);
+}
+
+.breadcrumbCurrent {
+  color: var(--text-primary);
+}
+
+.heroGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+  align-items: center;
+}
+
+@media (min-width: 960px) {
+  .heroGrid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: clamp(32px, 5vw, 72px);
+  }
+}
+
+.heroCopy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.heroTitle {
+  margin: 0 0 16px;
+  color: var(--text-primary);
+}
+
+.titleMask {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.05em;
+}
+
+.titleInner {
+  display: inline-block;
+  will-change: transform;
+}
+
+.heroLead {
+  margin: 0 0 26px;
+  max-width: 540px;
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.heroMediaWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.heroImg {
+  width: 100%;
+  height: auto;
+  display: block;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-frame);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.mediaCaption {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+/* Shared Section Header */
+.sectionHead {
+  margin-bottom: clamp(28px, 3.8vw, 48px);
+}
+
+/* SECTION B — Editing Styles */
+.stylesSection {
+  padding-block: clamp(56px, 7vw, 104px);
+  background: var(--bg-cinema-band);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.stylesLayout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+}
+
+@media (min-width: 960px) {
+  .stylesLayout {
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 0.92fr);
+    gap: clamp(32px, 4.5vw, 64px);
+    align-items: start;
+  }
+}
+
+.stylesList {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.styleItem {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-block: 6px;
+}
+
+.styleBtn {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-height: 54px;
+  padding: 12px 4px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: color var(--dur-micro) var(--ease-cut), padding-left var(--dur-micro) var(--ease-cut);
+}
+
+.styleBtn:hover,
+.styleBtnActive {
+  color: var(--text-primary);
+  padding-left: 10px;
+}
+
+.styleNum {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.styleBtnActive .styleNum {
+  color: var(--accent-bright);
+}
+
+.styleTitle {
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 2.2vw, 2rem);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.01em;
+}
+
+.styleMobileBody {
+  padding: 0 4px 16px 38px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+@media (min-width: 960px) {
+  .styleMobileBody {
+    display: none;
+  }
+}
+
+.styleDesc {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.stylePreview {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .stylePreview {
+    display: block;
+    position: sticky;
+    top: 96px;
+    padding: 28px;
+    background: var(--bg-slate);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-frame);
+  }
+}
+
+.previewInner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: styleCrossfade 260ms var(--ease-cut) both;
+}
+
+@keyframes styleCrossfade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .previewInner {
+    animation: none;
+  }
+}
+
+.previewLabel {
+  color: var(--accent-bright);
+}
+
+.previewTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 2.5vw, 2.35rem);
+  font-weight: 700;
+  line-height: 1.02;
+  color: var(--text-primary);
+}
+
+.previewDesc {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.previewSample {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sampleImg {
+  width: 100%;
+  height: auto;
+  display: block;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-frame);
+  border: 1px solid var(--border-subtle);
+}
+
+.sampleMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sampleTag {
+  color: var(--text-muted);
+}
+
+.previewTextOnly {
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* SECTION C — Craft & Confirmed Tools */
+.craftSection {
+  padding-block: clamp(56px, 7vw, 104px);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.craftGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 28px;
+}
+
+@media (min-width: 680px) {
+  .craftGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 32px;
+  }
+}
+
+@media (min-width: 1080px) {
+  .craftGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.craftItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.craftNum {
+  color: var(--accent-bright);
+}
+
+.craftTitle {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.craftDesc {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.toolsRow {
+  margin-top: clamp(28px, 3.6vw, 44px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .toolsRow {
+    flex-direction: row;
+    align-items: center;
+    gap: 20px;
+  }
+}
+
+.toolsLabel {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.toolsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.toolChip {
+  padding: 7px 14px;
+  background: var(--bg-slate);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-frame);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* SECTION D — Four-Step Service Workflow */
+.workflowSection {
+  padding-block: clamp(56px, 7vw, 104px);
+  background: var(--bg-slate);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.connectorWrap {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .connectorWrap {
+    display: block;
+    height: 2px;
+    margin-bottom: 24px;
+    background: var(--border-subtle);
+    overflow: hidden;
+  }
+}
+
+.connectorLine {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-bright));
+  transform-origin: left center;
+}
+
+.workflowGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 22px;
+}
+
+@media (min-width: 680px) {
+  .workflowGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px;
+  }
+}
+
+@media (min-width: 960px) {
+  .workflowGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px;
+  }
+}
+
+.workflowStep {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (min-width: 960px) {
+  .workflowStep {
+    border-top: 0;
+    padding-top: 0;
+  }
+}
+
+.stepNum {
+  color: var(--accent-bright);
+  font-weight: 600;
+}
+
+.stepTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.375rem, 1.9vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1.06;
+  color: var(--text-primary);
+}
+
+.stepDesc {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* SECTION E — Closing Enquiry & Related Services */
+.closingSection {
+  padding-block: clamp(56px, 7.5vw, 112px);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.closingGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 36px;
+}
+
+@media (min-width: 960px) {
+  .closingGrid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.8fr);
+    gap: clamp(36px, 5vw, 72px);
+    align-items: start;
+  }
+}
+
+.closingMain {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.closingHeadline {
+  margin: 0;
+  max-width: 18ch;
+  color: var(--text-primary);
+}
+
+.closingActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.partnershipNote {
+  margin: 4px 0 0;
+  font-size: 0.9375rem;
+  color: var(--text-secondary);
+}
+
+.partnershipLink {
+  color: var(--accent-link);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.partnershipLink:hover {
+  color: var(--accent-bright);
+}
+
+.relatedBlock {
+  padding-top: 8px;
+}
+
+.relatedLabel {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--text-muted);
+}
+
+.relatedList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.relatedLink {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  transition: color var(--dur-micro) var(--ease-cut), padding-left var(--dur-micro) var(--ease-cut);
+}
+
+.relatedLink:hover {
+  color: var(--accent-bright);
+  padding-left: 10px;
+}
+
+.relatedNum {
+  color: var(--text-muted);
+}
+
+.relatedName {
+  font-size: 1.0625rem;
+  font-weight: 500;
+}

@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import atidetoLogo from '@/assets/atideto/logo.png';
+import { useState, useEffect } from 'react';
+import atidetoLogo from '@/assets/atideto/email-logo.png';
 
 interface LogoLoaderProps {
   size?: 'sm' | 'md' | 'lg' | 'fullscreen';
@@ -39,20 +38,10 @@ export default function LogoLoader({
   return (
     <div className={`${containerClasses} ${className}`} role="status" aria-label="Loading">
       <div className={`relative ${logoDimensions[size]} flex items-center justify-center select-none`}>
-        {/* Strictly the Atideto 'A' logo with an elegant breathing pulse */}
-        <motion.img
+        <img
           src={atidetoLogo}
           alt="Loading..."
-          className="w-full h-full object-contain filter drop-shadow-[0_0_24px_rgba(0,102,255,0.5)]"
-          animate={{
-            opacity: [0.4, 1, 0.4],
-            scale: [0.96, 1.04, 0.96]
-          }}
-          transition={{
-            duration: 1.2,
-            repeat: Infinity,
-            ease: 'easeInOut'
-          }}
+          className="w-full h-full object-contain filter drop-shadow-[0_0_24px_rgba(0,102,255,0.5)] animate-pulse"
         />
       </div>
     </div>

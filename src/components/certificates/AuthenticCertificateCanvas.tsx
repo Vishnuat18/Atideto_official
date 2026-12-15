@@ -1,13 +1,14 @@
-﻿import React from 'react';
+import React from 'react';
 import { Mail, Phone, Globe } from 'lucide-react';
+import { ProjectCompletionCanvasContent } from './ProjectCompletionCanvasContent';
+import { CertificateBrandLockup } from './CertificateBrandLockup';
 import certBgImage from '@/assets/certificates/background1.webp';
-import atidetoLogoImg from '@/assets/certificates/atideto-logo.webp';
 import msmeLogoImg from '@/assets/certificates/msme-logo.webp';
-import startupIndiaLogo from '@/assets/certificates/startup-india.webp';
 import qrPlaceholderImg from '@/assets/certificates/qr-placeholder.png';
 import atidetoSealImg from '@/assets/certificates/atideto-seal.webp';
 import QRCode from 'qrcode';
 import { getVerificationUrl } from '@/lib/certificateStore';
+import { formatDurationLabel } from '@/constants/registrationOptions';
 
 const qrDataUrlCache = new Map<string, string>();
 
@@ -16,6 +17,8 @@ export interface AuthenticCertificateData {
   college: string;
   id: string; // Register No / Student ID
   domain: string;
+  projectTitle?: string;
+  project?: string;
   startDate: string;
   endDate?: string;
   duration: string;
@@ -139,10 +142,11 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
   const collegeName = data?.college || 'Institution / College';
   const registerNo = data?.id || 'REGISTER-NO';
   const domainName = data?.domain || 'Industrial Specialization';
-  const formattedStartDate = formatCertificateDate(data?.startDate) || '01 June 2026';
-  const formattedEndDate = formatCertificateDate(data?.endDate) || '31 July 2026';
-  const duration = data?.duration || 'Internship Period';
-  const formattedIssueDate = formatCertificateDate(data?.issueDate) || '01 August 2026';
+  const formattedStartDate = formatCertificateDate(data?.startDate) || '—';
+  const formattedEndDate = formatCertificateDate(data?.endDate) || '—';
+  const duration = formatDurationLabel(data?.duration, 'Internship Period');
+  const formattedIssueDate =
+    formatCertificateDate(data?.issueDate) || (formattedEndDate !== '—' ? formattedEndDate : '—');
   const certId = data?.certId || 'CERT-ID-PENDING';
 
   const variantConfig = CERTIFICATE_VARIANTS[variant] || CERTIFICATE_VARIANTS.internship;
@@ -194,6 +198,44 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
     };
   }, [certId, qrCodeUrl]);
 
+  if (variant === 'project') {
+    return (
+      <ProjectCompletionCanvasContent
+        id={id}
+        containerRef={containerRef}
+        scale={scale}
+        studentName={studentName}
+        collegeName={collegeName}
+        registerNo={registerNo}
+        domainName={domainName}
+        projectTitle={(data?.projectTitle || data?.project || '').trim() || domainName}
+        formattedStartDate={formattedStartDate}
+        formattedEndDate={formattedEndDate}
+        duration={duration}
+        formattedIssueDate={formattedIssueDate}
+        certId={certId}
+        resolvedQrSrc={computedQrUrl || qrPlaceholderImg}
+        nameFont={nameFont}
+        nameColor={nameColor}
+        signatoryTitle={signatoryTitle}
+        supportEmail={supportEmail}
+        website={website}
+        udyamId={udyamId}
+        effLogoHeight={effLogoHeight}
+        effCertTitleSize={effCertTitleSize}
+        effNameSize={effNameSize}
+        effDomainFontSize={effDomainFontSize}
+        effDomainMarginTop={effDomainMarginTop}
+        effDomainMarginBottom={effDomainMarginBottom}
+        effBodyFontSize={effBodyFontSize}
+        effQrSize={effQrSize}
+        effMetaFontSize={effMetaFontSize}
+        effFooterFontSize={effFooterFontSize}
+        effSealSize={effSealSize}
+      />
+    );
+  }
+
   return (
     <div
       ref={containerRef}
@@ -233,59 +275,31 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
       {/* Inner Content Layer — calibrated to use the A4 landscape page cleanly. */}
       <div className="relative z-10 w-full h-full flex flex-col justify-between px-[68px] pt-[36px] pb-[22px]">
 
-        {/* Top Header: Left ATIDETO logo | Right: Startup India + MSME + UDYAM ID */}
+        {/* Top Header: Left Zyrflow | Atideto lockup | Right: MSME + UDYAM ID */}
         <div 
           className="flex items-center justify-between" 
           style={{ 
-            minHeight: `${effLogoHeight}px`, 
-            height: `${effLogoHeight}px`, 
+            minHeight: `${Math.round(effLogoHeight * 1.18)}px`, 
             width: '100%' 
           }}
         >
-          {/* Top-Left: ATIDETO Technologies Logo */}
-          <div className="flex items-center" style={{ height: `${effLogoHeight}px` }}>
-            <img
-              src={atidetoLogoImg}
-              alt="ATIDETO Technologies"
-              crossOrigin="anonymous"
-              style={{
-                height: `${effLogoHeight}px`,
-                width: 'auto',
-                maxHeight: `${effLogoHeight}px`,
-                maxWidth: `${Math.round(effLogoHeight * 3.4)}px`,
-                objectFit: 'contain',
-                display: 'block'
-              }}
-              className="w-auto object-contain"
-            />
+          {/* Top-Left: Zyrflow & ATIDETO Technologies Lockup */}
+          <div className="flex items-center" style={{ minHeight: `${effLogoHeight}px` }}>
+            <CertificateBrandLockup height={effLogoHeight} />
           </div>
 
-          {/* Top-Right: Startup India logo + Ashoka Emblem & MSME Logo + UDYAM ID */}
-          <div className="flex items-center gap-7">
-            <img
-              src={startupIndiaLogo}
-              alt="Startup India"
-              crossOrigin="anonymous"
-              style={{
-                height: `${Math.round(effLogoHeight * 0.72)}px`,
-                width: 'auto',
-                maxHeight: `${Math.round(effLogoHeight * 0.72)}px`,
-                maxWidth: `${Math.round(effLogoHeight * 2.3)}px`,
-                objectFit: 'contain',
-                display: 'block'
-              }}
-              className="w-auto object-contain"
-            />
+          {/* Top-Right: Ashoka Emblem & MSME Logo + UDYAM ID */}
+          <div className="flex items-center">
             <div className="flex flex-col items-center">
               <img
                 src={msmeLogoImg}
                 alt="MSME Registered"
                 crossOrigin="anonymous"
                 style={{
-                  height: `${Math.round(effLogoHeight * 0.98)}px`,
+                  height: `${Math.round(effLogoHeight * 1.06)}px`,
                   width: 'auto',
-                  maxHeight: `${Math.round(effLogoHeight * 0.98)}px`,
-                  maxWidth: `${Math.round(effLogoHeight * 1.8)}px`,
+                  maxHeight: `${Math.round(effLogoHeight * 1.06)}px`,
+                  maxWidth: `${Math.round(effLogoHeight * 1.95)}px`,
                   objectFit: 'contain',
                   display: 'block'
                 }}
@@ -294,7 +308,7 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
               <span
                 style={{ 
                   fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: `${Math.max(9.5, Math.round(effLogoHeight * 0.14))}px`
+                  fontSize: `${Math.max(10.5, Math.round(effLogoHeight * 0.145))}px`
                 }}
                 className="font-bold text-black tracking-[0.3px] mt-1 text-center"
               >
@@ -358,12 +372,10 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
                 border: '1.5px solid #caa868',
                 backgroundColor: '#ffffff',
                 minWidth: `${Math.round(430 * masterScale)}px`,
-                maxWidth: `${Math.round(780 * masterScale)}px`,
-                height: `${Math.max(38, Math.round(effDomainFontSize * 2.3))}px`,
-                paddingLeft: `${Math.max(26, Math.round(effDomainFontSize * 2.1))}px`,
-                paddingRight: `${Math.max(26, Math.round(effDomainFontSize * 2.1))}px`,
+                maxWidth: `${Math.round(1080 * masterScale)}px`,
+                minHeight: `${Math.max(40, Math.round(effDomainFontSize * 2.4))}px`,
+                padding: `0 ${Math.max(26, Math.round(effDomainFontSize * 2.1))}px`,
                 boxSizing: 'border-box',
-                lineHeight: 1
               }}
             >
               <div
@@ -371,10 +383,11 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: '6px',
                   position: 'relative',
-                  top: '-6px',
-                  lineHeight: 1
+                  top: '0px',
+                  lineHeight: 1.2,
                 }}
               >
                 <span
@@ -383,9 +396,8 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
                     fontSize: `${effDomainFontSize}px`,
                     fontWeight: 600,
                     color: '#0b2545',
-                    lineHeight: 1,
+                    lineHeight: 1.2,
                     display: 'inline-block',
-                    verticalAlign: 'middle'
                   }}
                   className="whitespace-nowrap select-none"
                 >
@@ -397,9 +409,8 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
                     fontSize: `${effDomainFontSize}px`,
                     fontWeight: 700,
                     color: '#12539c',
-                    lineHeight: 1,
+                    lineHeight: 1.2,
                     display: 'inline-block',
-                    verticalAlign: 'middle'
                   }}
                   className="whitespace-nowrap select-none"
                 >
@@ -432,24 +443,28 @@ export const AuthenticCertificateCanvas: React.FC<AuthenticCertificateCanvasProp
         </div>
 
         {/* Bottom Section: Left=Meta, Center=QR, Right=Signature */}
-        <div className="grid grid-cols-3 items-end pt-3 pb-1">
-          {/* Left Column: Metadata */}
-          <div 
-            className="flex flex-col gap-2.5 font-sans"
-            style={{ fontSize: `${effMetaFontSize}px` }}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-4 pt-3 pb-1">
+          {/* Left Column: Metadata — single-line layout so Verify ID never wraps */}
+          <div
+            data-certificate-meta="true"
+            className="font-sans"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '105px max-content',
+              rowGap: '10px',
+              alignItems: 'center',
+              fontSize: `${effMetaFontSize}px`,
+              lineHeight: 1.35,
+            }}
           >
-            <div className="flex items-center">
-              <span className="font-bold text-[#0b2545] w-[105px]">Duration</span>
-              <span className="font-mono text-black font-semibold">{duration}</span>
-            </div>
-            <div className="flex items-center">
-              <span className="font-bold text-[#0b2545] w-[105px]">Issue Date</span>
-              <span className="font-mono text-black font-semibold">{formattedIssueDate}</span>
-            </div>
-            <div className="flex items-center">
-              <span className="font-bold text-[#0b2545] w-[105px]">Verify ID</span>
-              <span className="font-mono text-black font-extrabold">{certId}</span>
-            </div>
+            <span className="font-bold text-[#0b2545] whitespace-nowrap">Duration</span>
+            <span className="font-mono text-black font-semibold whitespace-nowrap">{duration}</span>
+
+            <span className="font-bold text-[#0b2545] whitespace-nowrap">Issue Date</span>
+            <span className="font-mono text-black font-semibold whitespace-nowrap">{formattedIssueDate}</span>
+
+            <span className="font-bold text-[#0b2545] whitespace-nowrap">Verify ID</span>
+            <span className="font-mono text-black font-extrabold whitespace-nowrap">{certId}</span>
           </div>
 
           {/* Middle Column: Scalable QR Code */}

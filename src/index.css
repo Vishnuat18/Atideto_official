@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Fix html2canvas v1.4.1 FontMetrics baseline probe broken by Tailwind's global `img { display: block }` */
+img[src^="data:image/gif;base64,R0lGODlhAQABAI"] {
+  display: inline !important;
+}
+
 /* Form error animation */
 @keyframes fadeInDown {
   from {

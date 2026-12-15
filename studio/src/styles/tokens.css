@@ -1,0 +1,76 @@
+:root {
+  /* ==========================================================================
+     60-30-10 Screening Room Palette (Anchored to Atideto #3653F8 / #2EA8FF)
+     ========================================================================== */
+
+  /* ~60% Dominant Cinema Canvas */
+  --bg-primary: #07080b;
+  --bg-elevated: #0c0f16;
+  --bg-cinema-band: #0a0c12;
+
+  /* ~30% Secondary Architectural & Editorial Contrast */
+  --bg-slate: #121722;
+  --bg-slate-raised: #181f2e;
+  --bg-paper: #eceff4;
+  --bg-paper-elevated: #ffffff;
+
+  /* <=10% Brand Cobalt & Signal Accents */
+  --accent-primary: #3653f8;
+  --accent-primary-hover: #2744eb;
+  --accent-bright: #2ea8ff;
+  --accent-link: #6ea4ff;
+  --accent-on-paper: #1e3ad8;
+
+  /* Semantic Text on Dark (#07080B / #121722) */
+  --text-primary: #f4f6fa;
+  --text-secondary: #b6bfd1;
+  --text-muted: #8490a6;
+
+  /* Semantic Text on Light Paper (#ECEFF4) */
+  --text-on-paper: #0c101a;
+  --text-secondary-on-paper: #343d52;
+  --text-muted-on-paper: #49546b;
+
+  /* Rules, Dividers, Status */
+  --border-subtle: rgba(244, 246, 250, 0.13);
+  --border-strong: rgba(244, 246, 250, 0.28);
+  --border-on-paper: rgba(12, 16, 26, 0.16);
+  --focus-ring: #2ea8ff;
+  --status-success: #34d399;
+  --status-error: #f87171;
+
+  /* Typography */
+  --font-display: var(--font-barlow-condensed), "Arial Narrow", sans-serif;
+  --font-sans: var(--font-jakarta-sans), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Fluid Type Scale */
+  --text-hero: clamp(3.35rem, 8.2vw, 7.25rem);
+  --text-display: clamp(2.35rem, 4.7vw, 4.4rem);
+  --text-h2: clamp(1.75rem, 3vw, 2.75rem);
+  --text-h3: clamp(1.2rem, 1.75vw, 1.625rem);
+  --text-lead: clamp(1.0625rem, 1.3vw, 1.3rem);
+  --text-body: clamp(0.96875rem, 1.05vw, 1.0625rem);
+  --text-label: 0.8125rem;
+  --text-mono: 0.78125rem;
+
+  /* Layout & Spacing */
+  --gutter: clamp(18px, 4.2vw, 64px);
+  --max-width: 1520px;
+  --chapter-space: clamp(72px, 8.5vw, 136px);
+  --radius-frame: 2px;
+
+  /* Motion Timing (mirrored in src/motion/tokens.ts) */
+  --dur-instant: 100ms;
+  --dur-micro: 180ms;
+  --dur-component: 320ms;
+  --dur-reveal: 560ms;
+  --ease-cut: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Z-index Stack */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-header: 40;
+  --z-drawer: 60;
+  --z-modal: 80;
+}

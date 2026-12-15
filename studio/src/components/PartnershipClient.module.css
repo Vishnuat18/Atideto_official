@@ -1,0 +1,214 @@
+.page {
+  overflow-x: clip;
+}
+
+.kicker {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--accent-bright);
+}
+
+/* SECTION P1 — Concise Text-First Hero (not full-viewport) */
+.heroSection {
+  padding-block: clamp(44px, 5.5vw, 76px) clamp(36px, 4.5vw, 56px);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.heroTitle {
+  margin: 0 0 14px;
+  color: var(--text-primary);
+}
+
+.titleMask {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.05em;
+}
+
+.titleInner {
+  display: inline-block;
+  will-change: transform;
+}
+
+.heroLead {
+  margin: 0 0 20px;
+  max-width: 600px;
+}
+
+.anchorLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--accent-link);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  transition: color var(--dur-micro) var(--ease-cut);
+}
+
+.anchorLink:hover {
+  color: var(--accent-bright);
+}
+
+/* SECTION P2 — Editorial Engagement Model Rows */
+.modelsSection {
+  padding-block: clamp(48px, 6vw, 88px);
+  background: var(--bg-cinema-band);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.modelsHeading {
+  margin: 0 0 clamp(28px, 4vw, 48px);
+  color: var(--text-primary);
+}
+
+.modelsList {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modelRow {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  padding-block: clamp(26px, 3.2vw, 40px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+@media (min-width: 900px) {
+  .modelRow {
+    grid-template-columns: minmax(260px, 0.42fr) minmax(0, 0.58fr);
+    gap: clamp(32px, 5vw, 72px);
+    align-items: start;
+  }
+}
+
+.modelTitleCol {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.modelNum {
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.modelName {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.65rem, 2.5vw, 2.35rem);
+  font-weight: 700;
+  line-height: 1.04;
+  color: var(--text-primary);
+}
+
+.modelBodyCol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.modelDesc {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  max-width: 60ch;
+}
+
+.bestFor {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.bestForLabel {
+  color: var(--accent-bright);
+  margin-right: 6px;
+}
+
+.detailsList {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.modelCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--accent-link);
+  font-size: 0.96875rem;
+  font-weight: 600;
+  transition: color var(--dur-micro) var(--ease-cut);
+}
+
+.modelCta:hover {
+  color: var(--accent-bright);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.ctaArrow {
+  transition: transform 160ms var(--ease-cut);
+}
+
+.modelCta:hover .ctaArrow {
+  transform: translate(3px, -3px);
+}
+
+/* SECTION P3 — Neutral Closing CTA */
+.closingSection {
+  padding-block: clamp(56px, 7vw, 96px);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.closingWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: 620px;
+}
+
+.closingTitle {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.closingLead {
+  margin: 0 0 6px;
+}
+
+.closingActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.quietLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  transition: color var(--dur-micro) var(--ease-cut);
+}
+
+.quietLink:hover {
+  color: var(--text-primary);
+}

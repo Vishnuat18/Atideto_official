@@ -1,6 +1,6 @@
 import type { StudentCohortRecord } from './certificateStore';
 
-export type BatchDocMode = 'certificate' | 'offer-letter' | 'attendance';
+export type BatchDocMode = 'certificate' | 'project-certificate' | 'offer-letter' | 'attendance';
 export type BatchFormat = 'pdf' | 'png';
 
 export interface BatchStudentDocFields {
@@ -25,28 +25,42 @@ const FEMALE_NAME_HINTS = [
 ];
 
 /** Mirrors the single-student form derivation so batch output matches the live preview. */
+export function resolveStudentSalutation(student: Pick<StudentCohortRecord, 'name' | 'gender'>): string {
+  const g = String(student.gender || '').trim().toLowerCase();
+  if (g === 'female' || g === 'f' || g === 'ms' || g === 'ms.' || g === 'mrs' || g === 'mrs.') {
+    return 'Ms.';
+  }
+  if (g === 'male' || g === 'm' || g === 'mr' || g === 'mr.') {
+    return 'Mr.';
+  }
+  const lowerName = (student.name || '').toLowerCase();
+  return FEMALE_NAME_HINTS.some((hint) => lowerName.includes(hint)) ? 'Ms.' : 'Mr.';
+}
+
+export function formatStudentDepartment(student: Pick<StudentCohortRecord, 'degree' | 'department'>): string {
+  const rawDept = String(student.department || '').trim();
+  const rawDegree = String(student.degree || '').trim();
+  if (rawDept && rawDegree && !rawDept.toLowerCase().includes(rawDegree.toLowerCase())) {
+    return `${rawDegree} — ${rawDept}`;
+  }
+  return rawDept || rawDegree || 'Department of Computer Science and Engineering';
+}
+
 export function deriveStudentDocFields(student: StudentCohortRecord): BatchStudentDocFields {
   const digits = student.certId
-    ? student.certId.replace(/[^0-9]/g, '').slice(-4)
-    : student.id.replace(/[^0-9]/g, '').slice(-4) || '0001';
+    ? String(student.certId).replace(/[^0-9]/g, '').slice(-4)
+    : String(student.id || student.studentId || '').replace(/[^0-9]/g, '').slice(-4) || '0001';
   const padded = digits.padStart(4, '0');
 
-  const verifyId =
-    student.certId && student.certId.startsWith('ATD-INT-2026-')
-      ? student.certId
-      : `ATD-INT-2026-${padded}`;
-  const offerLetterNo =
-    student.offerNo && student.offerNo.startsWith('ATD-OFL-2026-')
-      ? student.offerNo
-      : `ATD-OFL-2026-${padded}`;
-  const attendanceCertId = student.attendanceCertId || `ATD-ATT-2026-${padded}`;
+  const verifyId = student.certId?.trim() || `ATD-INT-2026-${padded}`;
+  const offerLetterNo = student.offerNo?.trim() || `ATD-OFL-2026-${padded}`;
+  const attendanceCertId = student.attendanceCertId?.trim() || `ATD-ATT-2026-${padded}`;
 
   const totalDays = 26;
-  const attendance = student.attendance !== undefined ? student.attendance : 100;
-  const presentDays = Math.round(totalDays * (attendance / 100));
+  const attendance = student.attendance !== undefined ? Number(student.attendance) : 100;
+  const presentDays = Math.min(totalDays, Math.round(totalDays * (attendance / 100)));
 
-  const lowerName = (student.name || '').toLowerCase();
-  const salutation = FEMALE_NAME_HINTS.some((hint) => lowerName.includes(hint)) ? 'Ms.' : 'Mr.';
+  const salutation = resolveStudentSalutation(student);
 
   return {
     verifyId,
@@ -80,6 +94,9 @@ export function buildBatchDocumentFilename(
   if (mode === 'certificate') {
     return `ATIDETO_${pdfTag}Certificate_${cleanName}_${sanitizeFileSegment(fields.verifyId)}.${ext}`;
   }
+  if (mode === 'project-certificate') {
+    return `ATIDETO_${pdfTag}ProjectCertificate_${cleanName}_${sanitizeFileSegment(fields.verifyId)}.${ext}`;
+  }
   if (mode === 'attendance') {
     return `ATIDETO_${pdfTag}AttendanceCertificate_${cleanName}_${sanitizeFileSegment(
       fields.attendanceCertId
@@ -90,18 +107,91 @@ export function buildBatchDocumentFilename(
   )}.${ext}`;
 }
 
-export function buildBatchArchiveName(mode: BatchDocMode, format: BatchFormat): string {
+export function buildBatchArchiveName(mode: BatchDocMode | 'all', format: BatchFormat): string {
   const stamp = new Date()
     .toISOString()
     .slice(0, 19)
     .replace(/[:T]/g, '-');
   const label =
-    mode === 'certificate'
+    mode === 'all'
+      ? 'All_Certificates_Bundle'
+      : mode === 'certificate'
       ? 'Completion_Certificates'
+      : mode === 'project-certificate'
+      ? 'Project_Completion_Certificates'
       : mode === 'attendance'
       ? 'Attendance_Certificates'
       : 'Offer_Letters';
   return `ATIDETO_${label}_${format.toUpperCase()}_${stamp}.zip`;
+}
+
+export function buildAllFourCertificatesArchiveName(student: StudentCohortRecord): string {
+  const cleanName = sanitizeFileSegment(student.name) || sanitizeFileSegment(student.id) || 'Candidate';
+  const cleanId = sanitizeFileSegment(student.registerNumber || student.id) || 'ID';
+  return `ATIDETO_All_4_Certificates_${cleanName}_${cleanId}.zip`;
+}
+
+export const buildAllThreeCertificatesArchiveName = buildAllFourCertificatesArchiveName;
+
+export function getStudentCertificateCanvasData(
+  st: StudentCohortRecord,
+  fields: BatchStudentDocFields = deriveStudentDocFields(st)
+) {
+  return {
+    name: st.name,
+    college: st.college,
+    id: st.registerNumber || st.id,
+    domain: st.domain || st.course || 'Full Stack Web Development',
+    projectTitle: st.project || st.domain || st.course || 'Full Stack Web Development',
+    startDate: st.startDate || '2026-09-14',
+    endDate: st.endDate || '2026-10-14',
+    duration: st.duration || '30 Days',
+    issueDate: st.issueDate || st.endDate || st.startDate || '2026-10-14',
+    certId: fields.verifyId
+  };
+}
+
+export function getStudentOfferLetterCanvasData(
+  st: StudentCohortRecord,
+  fields: BatchStudentDocFields = deriveStudentDocFields(st),
+  modeOfWork = 'Offline'
+) {
+  return {
+    studentName: st.name,
+    collegeName: st.college,
+    studentEmail: st.email,
+    studentPhone: st.phone,
+    domain: st.domain || st.course || 'Full Stack Web Development',
+    duration: st.duration || '30 Days',
+    startDate: st.startDate || '2026-09-14',
+    endDate: st.endDate || '2026-10-14',
+    offerLetterNo: fields.offerLetterNo,
+    issueDate: st.issueDate || st.endDate || st.startDate || '2026-10-14',
+    salutation: fields.salutation,
+    mode: st.mode || modeOfWork
+  };
+}
+
+export function getStudentAttendanceCanvasData(
+  st: StudentCohortRecord,
+  fields: BatchStudentDocFields = deriveStudentDocFields(st)
+) {
+  return {
+    studentName: st.name,
+    collegeName: st.college,
+    department: formatStudentDepartment(st),
+    registerNo: st.registerNumber || st.id,
+    domain: st.domain || st.course || 'Full Stack Web Development',
+    duration: st.duration || '30 Days',
+    startDate: st.startDate || '2026-09-14',
+    endDate: st.endDate || '2026-10-14',
+    totalDays: fields.totalDays,
+    totalWorkingDays: fields.totalDays,
+    presentDays: fields.presentDays,
+    attendancePct: fields.attendancePct,
+    certId: fields.attendanceCertId,
+    issueDate: st.issueDate || st.endDate || st.startDate || '2026-10-14'
+  };
 }
 
 export interface BatchFileEntry {

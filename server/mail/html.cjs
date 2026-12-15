@@ -193,7 +193,10 @@ function renderEmailHtml(options = {}) {
   const blocks = normalizeBlocks(options.content).map((block) => personalizeBlock(block, variables));
   const renderedBlocks = blocks.map(renderBlock).filter(Boolean).join('');
   const logoUrl = safeUrl(options.logoUrl, { allowDataImage: true }) || 'cid:atideto-logo';
-  const contactEmail = cleanText(options.contactEmail || process.env.MAIL_CONTACT_EMAIL || 'atidetotechnologies@gmail.com', 200).trim();
+  const contactEmail = cleanText(
+    options.contactEmail || process.env.MAIL_CONTACT_EMAIL || process.env.ZOHO_MAIL_USER || process.env.SMTP_USER || 'contact@atideto.in',
+    200
+  ).trim();
   const website = safeUrl(options.websiteUrl || process.env.MAIL_WEBSITE_URL || 'https://www.atideto.in');
   const unsubscribeUrl = cleanText(options.unsubscribeUrl || '', 1200).trim();
   const year = new Date().getFullYear();
@@ -233,9 +236,17 @@ function renderEmailHtml(options = {}) {
       <td align="center" style="padding:32px 14px;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" class="mail-card" style="width:600px;max-width:600px;background-color:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #E2E8F0;">
           <tr>
-            <td class="mail-header-pad" style="padding:28px 36px;background-color:#FFFFFF;border-bottom:4px solid #0052FF;">
-              <img src="${escapeHtml(logoUrl)}" alt="Atideto Technologies" width="64" class="mail-logo" style="display:block;width:64px;height:auto;max-width:100%;border:0;outline:none;text-decoration:none;" />
-              <div style="margin-top:10px;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;color:#0A1938;">Atideto Technologies</div>
+            <td class="mail-header-pad" bgcolor="#FFFFFF" style="padding:24px 34px;background-color:#FFFFFF;border-bottom:3px solid #0052FF;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td valign="middle" style="padding-right:14px;">
+                    <img src="${escapeHtml(logoUrl)}" alt="Atideto Technologies" width="46" height="42" class="mail-logo" style="display:block;width:46px;height:42px;border:0;outline:none;text-decoration:none;" />
+                  </td>
+                  <td valign="middle">
+                    <div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:800;letter-spacing:0.6px;text-transform:uppercase;color:#0A1938;">Atideto Technologies</div>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
           <tr>
@@ -298,7 +309,7 @@ function renderEmailText(options = {}) {
     }
   });
 
-  const contactEmail = process.env.MAIL_CONTACT_EMAIL || 'atidetotechnologies@gmail.com';
+  const contactEmail = process.env.MAIL_CONTACT_EMAIL || process.env.ZOHO_MAIL_USER || process.env.SMTP_USER || 'contact@atideto.in';
   const website = process.env.MAIL_WEBSITE_URL || 'https://www.atideto.in';
   lines.push('');
   lines.push('Atideto Technologies');

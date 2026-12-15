@@ -1,7 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { NAV_ITEMS } from '@/constants';
-import { CATEGORIZED_SERVICES } from '@/constants/categorizedServices';
+import { NAV_ITEMS, CATEGORIZED_SERVICE_NAV } from '@/constants/navConfig';
 import {
   Home,
   Briefcase,
@@ -17,8 +16,6 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
 import { preloadRoute } from '@/utils/preload';
 
 interface PullMenuProps {
@@ -47,7 +44,7 @@ import atidetoWordmark from '@/assets/atideto/atideto.png';
 
 export default function PullMenu({ isOpen, onClose }: PullMenuProps) {
   const location = useLocation();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, logout } = useAuth();
 
   // Two-color palette: deep dark bg + blue accent
   const accentColor = '#0066FF';
@@ -135,7 +132,7 @@ export default function PullMenu({ isOpen, onClose }: PullMenuProps) {
                     </Link>
                   </div>
                   <div className="grid grid-cols-1 gap-1">
-                    {CATEGORIZED_SERVICES.map((s) => (
+                    {CATEGORIZED_SERVICE_NAV.map((s) => (
                       <Link
                         key={s.id}
                         to={`/services/${s.id}`}
@@ -174,7 +171,7 @@ export default function PullMenu({ isOpen, onClose }: PullMenuProps) {
               onClick={async () => {
                 onClose();
                 try {
-                  await signOut(auth);
+                  await logout();
                 } catch (err) {
                   console.error('Failed to sign out', err);
                 }

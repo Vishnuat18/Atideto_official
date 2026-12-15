@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { LucideIcon, Bot, Cpu, Cloud, Code, BarChart, Palette } from 'lucide-react';
-import DigitalCoreScene from './DigitalCoreScene';
+
+const DigitalCoreScene = lazy(() => import('./DigitalCoreScene'));
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -216,10 +217,12 @@ export default function WhatWeBuildVisual() {
 
         {/* Three.js Digital Core */}
         <div className="absolute inset-0 w-full h-full pointer-events-none">
-          <DigitalCoreScene
-            hoveredCard={hoveredCard}
-            pulseTrigger={pulseTrigger}
-          />
+          <Suspense fallback={null}>
+            <DigitalCoreScene
+              hoveredCard={hoveredCard}
+              pulseTrigger={pulseTrigger}
+            />
+          </Suspense>
         </div>
 
         {/* Service Cards */}
@@ -244,10 +247,12 @@ export default function WhatWeBuildVisual() {
         {/* Compact Digital Core for mobile */}
         <div className="w-full h-[300px] relative mb-4">
           <div className="absolute inset-0 pointer-events-none">
-            <DigitalCoreScene
-              hoveredCard={null}
-              pulseTrigger={pulseTrigger}
-            />
+            <Suspense fallback={null}>
+              <DigitalCoreScene
+                hoveredCard={null}
+                pulseTrigger={pulseTrigger}
+              />
+            </Suspense>
           </div>
         </div>
 

@@ -1,21 +1,29 @@
 import background1 from '@/assets/certificates/background1.webp';
 import background2 from '@/assets/certificates/background2.webp';
 import background from '@/assets/certificates/background.webp';
+import projectBg from '@/assets/certificates/projectbg.png';
+import projectBg1 from '@/assets/certificates/projectbg1.png';
+import atidetoIconLogo from '@/assets/atideto/logo.png';
 import atidetoLogo from '@/assets/certificates/atideto-logo.webp';
+import zyrflowLogo from '@/assets/certificates/zyrflow-logo.png';
+import atidetoNewLogo from '@/assets/certificates/atideto_new.png';
 import atidetoSeal from '@/assets/certificates/atideto-seal.webp';
 import zyrflowSeal from '@/assets/certificates/zyrflow-seal.webp';
 import msmeLogo from '@/assets/certificates/msme-logo.webp';
-import startupIndia from '@/assets/certificates/startup-india.webp';
 
 const CERTIFICATE_ASSETS = [
   background1,
   background2,
   background,
+  projectBg,
+  projectBg1,
+  atidetoIconLogo,
   atidetoLogo,
+  zyrflowLogo,
+  atidetoNewLogo,
   atidetoSeal,
   zyrflowSeal,
   msmeLogo,
-  startupIndia
 ];
 
 let preloadPromise: Promise<void> | null = null;

@@ -3,10 +3,12 @@ import {
   CalendarDays,
   ChevronDown,
   Clock3,
+  Download,
   Edit2,
   ExternalLink,
   GraduationCap,
   IndianRupee,
+  Loader2,
   Sparkles,
   Users,
   X
@@ -16,7 +18,12 @@ import {
   normalizeCollege,
   type StudentCohortRecord
 } from '@/lib/certificateStore';
-import { calculateDurationFromDates } from '@/constants/registrationOptions';
+import {
+  getStudentRecency,
+  isNewlyAddedStudent,
+  sortStudentsList,
+  type StudentSortOption
+} from '@/lib/studentSorting';
 
 export interface BatchStudent {
   id: string;
@@ -53,37 +60,7 @@ export interface BatchUpdatePayload {
   };
 }
 
-export const getStudentTime = (s: any): number => {
-  if (!s) return 0;
-  const candidates = [
-    s.createdAt,
-    s.created_at,
-    s.submittedAt,
-    s.submitted_at,
-    s.registeredAt,
-    s.registered_at,
-    s.joinedAt,
-    s.joined_at,
-    s.startDate,
-    s.start_date,
-    s.issueDate,
-    s.date,
-    s.timestamp
-  ];
-  for (const c of candidates) {
-    if (!c) continue;
-    const t = new Date(c).getTime();
-    if (Number.isFinite(t) && t > 0) return t;
-  }
-  if (typeof s.id === 'string') {
-    const match = s.id.match(/\d{10,13}/);
-    if (match) {
-      const num = Number(match[0]);
-      if (num > 1000000000) return num < 10000000000 ? num * 1000 : num;
-    }
-  }
-  return 0;
-};
+export const getStudentTime = (s: any): number => getStudentRecency(s);
 
 const toIsoDay = (value?: string): string => {
   if (!value) return '';
@@ -132,7 +109,10 @@ const batchOfStudent = (student: StudentCohortRecord): string => {
   return 'batch::unassigned';
 };
 
-export function groupStudentsIntoBatches(records: StudentCohortRecord[]): BatchGroup[] {
+export function groupStudentsIntoBatches(
+  records: StudentCohortRecord[],
+  sortBy: StudentSortOption = 'recent'
+): BatchGroup[] {
   const colleges = new Map<string, { label: string; batches: Map<string, BatchGroup>; fees: Map<string, Set<string>> }>();
 
   for (const student of records) {
@@ -155,7 +135,7 @@ export function groupStudentsIntoBatches(records: StudentCohortRecord[]): BatchG
         batchLabel: student.academicBatch || '',
         startDate: toIsoDay(student.startDate),
         endDate: toIsoDay(student.endDate),
-        duration: student.duration || calculateDurationFromDates(student.startDate, student.endDate || ''),
+        duration: student.duration || '',
         students: [],
         sortTime: 0
       };
@@ -183,13 +163,23 @@ export function groupStudentsIntoBatches(records: StudentCohortRecord[]): BatchG
   for (const college of colleges.values()) {
     for (const [batchKey, batch] of college.batches) {
       batch.price = feeLabel(college.fees.get(batchKey) || new Set());
-      batch.students.sort((a, b) => getStudentTime(b.raw || b) - getStudentTime(a.raw || a));
-      batch.sortTime = Math.max(batch.sortTime, getStudentTime(batch.students[0]?.raw || batch.students[0]));
+      const sortedRaw = sortStudentsList(
+        batch.students.map((st) => st.raw || st),
+        sortBy
+      );
+      const byId = new Map(batch.students.map((st) => [st.id, st]));
+      batch.students = sortedRaw.map((raw) => byId.get(raw.id)!).filter(Boolean);
+      batch.sortTime = Math.max(
+        batch.sortTime,
+        ...batch.students.map((st) => getStudentTime(st.raw || st))
+      );
       result.push(batch);
     }
   }
 
   return result.sort((a, b) => {
+    if (sortBy === 'college-asc') return a.college.localeCompare(b.college);
+    if (sortBy === 'oldest') return a.sortTime - b.sortTime;
     if (b.sortTime !== a.sortTime) return b.sortTime - a.sortTime;
     return a.college.localeCompare(b.college);
   });
@@ -232,7 +222,7 @@ export function groupRegistrationsIntoBatches(registrations: any[]): BatchGroup[
         batchLabel: reg.academicBatch || reg.batch || '',
         startDate: start,
         endDate: end,
-        duration: reg.duration || calculateDurationFromDates(start, end),
+        duration: reg.duration || '',
         students: [],
         sortTime: 0
       };
@@ -276,6 +266,9 @@ interface BatchGroupCardsProps {
   batches: BatchGroup[];
   onOpenStudent?: (id: string) => void;
   onUpdateBatch?: (payload: BatchUpdatePayload) => void | Promise<void>;
+  onDownloadAllCerts?: (student: any) => void;
+  downloadingStudentId?: string | null;
+  sortBy?: StudentSortOption;
   emptyTitle?: string;
   emptyHint?: string;
   studentLabel?: string;
@@ -285,6 +278,9 @@ export default function BatchGroupCards({
   batches,
   onOpenStudent,
   onUpdateBatch,
+  onDownloadAllCerts,
+  downloadingStudentId,
+  sortBy = 'recent',
   emptyTitle = 'No batches found',
   emptyHint = 'Try adjusting the college or search filter.',
   studentLabel = 'student'
@@ -322,10 +318,16 @@ export default function BatchGroupCards({
     return [...map.values()]
       .map(entry => ({
         ...entry,
-        batches: entry.batches.sort((a, b) => b.sortTime - a.sortTime)
+        batches: entry.batches.sort((a, b) =>
+          sortBy === 'oldest' ? a.sortTime - b.sortTime : b.sortTime - a.sortTime
+        )
       }))
-      .sort((a, b) => b.sortTime - a.sortTime || a.label.localeCompare(b.label));
-  }, [batches]);
+      .sort((a, b) => {
+        if (sortBy === 'college-asc') return a.label.localeCompare(b.label);
+        if (sortBy === 'oldest') return a.sortTime - b.sortTime || a.label.localeCompare(b.label);
+        return b.sortTime - a.sortTime || a.label.localeCompare(b.label);
+      });
+  }, [batches, sortBy]);
 
   const toggle = (key: string) =>
     setExpanded(prev => ({ ...prev, [key]: !prev[key] }));
@@ -342,16 +344,7 @@ export default function BatchGroupCards({
   };
 
   const handleDateChange = (field: 'startDate' | 'endDate', val: string) => {
-    setEditForm(prev => {
-      const next = { ...prev, [field]: val };
-      if (next.startDate && next.endDate) {
-        const autoDur = calculateDurationFromDates(next.startDate, next.endDate);
-        if (autoDur && autoDur !== '0 Days') {
-          next.duration = autoDur;
-        }
-      }
-      return next;
-    });
+    setEditForm(prev => ({ ...prev, [field]: val }));
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -460,7 +453,7 @@ export default function BatchGroupCards({
                     <div className="mt-4 grid grid-cols-2 gap-2.5">
                       <Detail icon={<CalendarDays size={12} />} label="From Date" value={displayDate(batch.startDate)} />
                       <Detail icon={<CalendarDays size={12} />} label="To Date" value={displayDate(batch.endDate)} />
-                      <Detail icon={<Clock3 size={12} />} label="Duration" value={batch.duration || (hasDates ? calculateDurationFromDates(batch.startDate || '', batch.endDate || '') : 'Not set')} />
+                      <Detail icon={<Clock3 size={12} />} label="Duration" value={batch.duration || 'Not set'} />
                       <Detail icon={<IndianRupee size={12} />} label="Batch Fee" value={batch.price || 'Fee not set'} />
                     </div>
 
@@ -491,34 +484,61 @@ export default function BatchGroupCards({
 
                     {isOpen && (
                       <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                        {batch.students.map(student => (
-                          <div
-                            key={student.id}
-                            className="flex items-center gap-2.5 rounded-xl bg-white/[0.06] px-2.5 py-2 ring-1 ring-white/10"
-                          >
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0066FF] text-[10.5px] font-black text-white">
-                              {student.name?.slice(0, 1).toUpperCase() || 'S'}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-[11.5px] font-black text-white">{student.name}</p>
-                              <p className="truncate text-[10px] font-semibold text-white/50">
-                                {student.registerNumber || student.id}
-                                {student.domain ? ` · ${student.domain}` : ''}
-                                {student.joinedAt ? ` · Joined ${displayDate(student.joinedAt)}` : ''}
-                              </p>
+                        {batch.students.map(student => {
+                          const isRecent = isNewlyAddedStudent(student.raw || student);
+                          const isDownloading = Boolean(downloadingStudentId && downloadingStudentId === student.id);
+                          return (
+                            <div
+                              key={student.id}
+                              className="flex items-center gap-2.5 rounded-xl bg-white/[0.06] px-2.5 py-2 ring-1 ring-white/10"
+                            >
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0066FF] text-[10.5px] font-black text-white">
+                                {student.name?.slice(0, 1).toUpperCase() || 'S'}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="truncate text-[11.5px] font-black text-white">{student.name}</p>
+                                  {isRecent && (
+                                    <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider text-emerald-300 ring-1 ring-emerald-400/30">
+                                      New
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="truncate text-[10px] font-semibold text-white/50">
+                                  {student.registerNumber || student.id}
+                                  {student.domain ? ` · ${student.domain}` : ''}
+                                  {student.joinedAt ? ` · Joined ${displayDate(student.joinedAt)}` : ''}
+                                </p>
+                              </div>
+                              {onDownloadAllCerts && student.raw && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(downloadingStudentId)}
+                                  onClick={() => onDownloadAllCerts(student.raw)}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2 py-1 text-[10px] font-black text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+                                  title="Download all 4 certificates (Completion, Project Completion, Offer Letter & Attendance)"
+                                >
+                                  {isDownloading ? (
+                                    <Loader2 size={11} className="animate-spin" />
+                                  ) : (
+                                    <Download size={11} />
+                                  )}
+                                  <span>All 4</span>
+                                </button>
+                              )}
+                              {onOpenStudent && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenStudent(student.id)}
+                                  className="shrink-0 rounded-lg p-1.5 text-white/60 transition hover:bg-white/10 hover:text-white"
+                                  title="Open student record"
+                                >
+                                  <ExternalLink size={12} />
+                                </button>
+                              )}
                             </div>
-                            {onOpenStudent && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenStudent(student.id)}
-                                className="shrink-0 rounded-lg p-1.5 text-white/60 transition hover:bg-white/10 hover:text-white"
-                                title="Open student record"
-                              >
-                                <ExternalLink size={12} />
-                              </button>
-                            )}
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -600,9 +620,6 @@ export default function BatchGroupCards({
                     onChange={e => setEditForm(prev => ({ ...prev, duration: e.target.value }))}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
-                  {editForm.startDate && editForm.endDate && (
-                    <p className="mt-1 text-[10px] font-bold text-blue-600">Auto-calculated from dates</p>
-                  )}
                 </div>
                 <div>
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">

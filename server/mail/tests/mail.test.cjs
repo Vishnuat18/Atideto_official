@@ -1,4 +1,4 @@
-﻿const test = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
@@ -14,6 +14,9 @@ const { applyVariables, buildRecipientVariables } = require('../personalize.cjs'
 const repo = require('../repository.cjs');
 const { isAdministratorUser, resolveRecipients, listRecipients } = require('../recipients.cjs');
 const { signUnsubscribeToken, verifyUnsubscribeToken, buildUnsubscribeUrl } = require('../unsubscribe.cjs');
+const sender = require('../sender.cjs');
+const { buildOfferLetterEmail, decodePdfAttachment } = require('../offerLetter.cjs');
+const { handleMailRoutes } = require('../router.cjs');
 
 function mockPool(handler) {
   return {
@@ -441,5 +444,156 @@ test('additional email addresses are always appended and deduplicated', async ()
   assert.equal(result.total, 2);
   assert.deepEqual(result.recipients.map((row) => row.email), ['alice@example.com', 'carol@example.com']);
   assert.equal(result.byCategory.additional, 2);
+});
+
+test('Zoho Mail SMTP config resolves region, rejects placeholders, and supports ZOHO_ and SMTP_ vars', () => {
+  const keys = [
+    'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
+    'ZOHO_SMTP_HOST', 'ZOHO_SMTP_PORT', 'ZOHO_SMTP_SECURE', 'ZOHO_MAIL_USER', 'ZOHO_MAIL_PASS', 'ZOHO_MAIL_FROM',
+    'ZOHO_REGION', 'ZOHO_ACCOUNT_TYPE'
+  ];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+
+  try {
+    keys.forEach((k) => delete process.env[k]);
+    let cfg = sender.smtpConfig();
+    assert.equal(cfg.host, 'smtp.zoho.in');
+    assert.equal(cfg.primaryPort, 465);
+    assert.equal(cfg.secure, true);
+    assert.equal(cfg.configured, false);
+    assert.equal(cfg.provider, 'zoho');
+
+    process.env.SMTP_USER = 'your_zoho_email@atideto.in';
+    process.env.SMTP_PASS = 'your_zoho_app_password';
+    assert.equal(sender.isProviderConfigured(), false);
+
+    delete process.env.SMTP_USER;
+    delete process.env.SMTP_PASS;
+    process.env.ZOHO_REGION = 'com';
+    process.env.ZOHO_ACCOUNT_TYPE = 'pro';
+    process.env.ZOHO_MAIL_USER = 'hr@atideto.in';
+    process.env.ZOHO_MAIL_PASS = 'app-pass-1234';
+    cfg = sender.smtpConfig();
+    assert.equal(cfg.host, 'smtppro.zoho.com');
+    assert.equal(cfg.configured, true);
+    assert.equal(cfg.from, '"Atideto Technologies" <hr@atideto.in>');
+    assert.equal(sender.getProviderStatus().mode, 'zoho-smtp');
+  } finally {
+    keys.forEach((k) => {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    });
+  }
+});
+
+test('offer letter email builder escapes HTML, formats dates, and decodes valid PDFs', () => {
+  const rendered = buildOfferLetterEmail({
+    studentName: '<Saravanan> M',
+    email: 'student@example.com',
+    collegeName: 'Mahendra College of Engineering',
+    domain: 'Full Stack Development',
+    duration: '30 Days',
+    startDate: '2026-09-28',
+    endDate: '2026-10-28',
+    mode: 'Industrial Hybrid',
+    offerLetterNo: 'ATD-OFL-2026-4143',
+    issueDate: '2026-11-29',
+    salutation: 'Mr.',
+    subject: 'Offer for ${name} - ${offer_no}',
+    message: 'Welcome ${first_name} to ${domain}!',
+    pdfFilename: 'ATIDETO_Official_OfferLetter_Saravanan_ATD-OFL-2026-4143.pdf'
+  });
+
+  assert.equal(rendered.subject, 'Offer for <Saravanan> M - ATD-OFL-2026-4143');
+  assert.ok(rendered.html.includes('&lt;Saravanan&gt; M'));
+  assert.ok(rendered.html.includes('28 September 2026'));
+  assert.ok(rendered.html.includes('ATD-OFL-2026-4143'));
+  assert.ok(rendered.html.includes('src="cid:atideto-logo"'));
+  assert.ok(rendered.html.includes('ATIDETO_Official_OfferLetter_Saravanan_ATD-OFL-2026-4143.pdf'));
+  assert.ok(!rendered.html.includes('Verify Offer Letter'));
+  assert.ok(!rendered.text.includes('Verify Offer Letter'));
+  assert.ok(rendered.text.includes('Welcome <Saravanan> to Full Stack Development!'));
+
+  const samplePdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF').toString('base64');
+  const att = decodePdfAttachment(`data:application/pdf;base64,${samplePdf}`, 'Offer Letter <1>.pdf', 'Candidate');
+  assert.equal(att.contentType, 'application/pdf');
+  assert.equal(att.filename, 'Offer_Letter_1_.pdf');
+  assert.equal(att.content.slice(0, 5).toString('ascii'), '%PDF-');
+
+  assert.throws(
+    () => decodePdfAttachment(Buffer.from('not-a-pdf').toString('base64'), 'bad.pdf', 'Candidate'),
+    /Invalid PDF/
+  );
+});
+
+test('stateless Zoho mail routes work without MySQL and enforce admin auth', async () => {
+  const token = signAuthToken({ uid: 'usr-admin-01', email: 'admin@atideto.in', role: 'admin' });
+  const prevUser = process.env.SMTP_USER;
+  const prevPass = process.env.SMTP_PASS;
+  delete process.env.SMTP_USER;
+  delete process.env.SMTP_PASS;
+
+  try {
+    let status = 0;
+    let body = null;
+    const sendJson = (_res, code, data) => {
+      status = code;
+      body = data;
+    };
+    const parseBody = async () => ({ email: 'student@example.com', studentName: 'Test Student', domain: 'Web Dev' });
+    const failingPool = () => {
+      throw new Error('MySQL should not be called for stateless endpoints');
+    };
+
+    const unauthHandled = await handleMailRoutes(
+      { headers: {} },
+      {},
+      new URL('http://localhost/api/mail/provider-status'),
+      'GET',
+      { sendJson, parseBody, getPool: failingPool }
+    );
+    assert.equal(unauthHandled, true);
+    assert.equal(status, 401);
+
+    const statusHandled = await handleMailRoutes(
+      { headers: { authorization: `Bearer ${token}` } },
+      {},
+      new URL('http://localhost/api/mail/provider-status'),
+      'GET',
+      { sendJson, parseBody, getPool: failingPool }
+    );
+    assert.equal(statusHandled, true);
+    assert.equal(status, 200);
+    assert.equal(body.provider.mode, 'zoho-smtp');
+
+    const offerHandled = await handleMailRoutes(
+      { headers: { authorization: `Bearer ${token}` } },
+      {},
+      new URL('http://localhost/api/mail/offer-letters/send'),
+      'POST',
+      { sendJson, parseBody, getPool: failingPool }
+    );
+    assert.equal(offerHandled, true);
+    assert.equal(status, 503);
+    assert.match(body.error, /Zoho Mail/);
+
+    process.env.SMTP_USER = 'admin@atideto.in';
+    process.env.SMTP_PASS = 'test-pass';
+    const missingPdfHandled = await handleMailRoutes(
+      { headers: { authorization: `Bearer ${token}` } },
+      {},
+      new URL('http://localhost/api/mail/offer-letters/send'),
+      'POST',
+      { sendJson, parseBody, getPool: failingPool }
+    );
+    assert.equal(missingPdfHandled, true);
+    assert.equal(status, 400);
+    assert.match(body.error, /PDF attachment is required/);
+  } finally {
+    if (prevUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = prevUser;
+    if (prevPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = prevPass;
+  }
 });
 

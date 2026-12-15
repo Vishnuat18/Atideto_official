@@ -268,7 +268,37 @@ export async function captureElementToCanvas(
       const domainContent = clonedEl.querySelector<HTMLElement>('[data-certificate-domain-content]');
       if (domainContent) {
         domainContent.style.position = 'relative';
-        domainContent.style.top = '-6px';
+        domainContent.style.top = '0px';
+        domainContent.style.transform = 'none';
+      }
+
+      // Normalize sub-pixel negative tracking inherited from body styles and disable
+      // ligatures/kerning in the html2canvas clone so word spacing remains uniform
+      // (prevents mid-word splits such as "issu  ed" in centered prose).
+      const cloneDoc = clonedEl.ownerDocument;
+      const cloneWin = cloneDoc?.defaultView;
+      if (cloneDoc && cloneWin) {
+        const exportStyle = cloneDoc.createElement('style');
+        exportStyle.textContent = `
+          [data-printable], [data-printable] * {
+            font-kerning: none !important;
+            font-variant-ligatures: none !important;
+            font-feature-settings: "kern" 0, "liga" 0, "calt" 0 !important;
+          }
+        `;
+        cloneDoc.head?.appendChild(exportStyle);
+
+        const nodes = [clonedEl, ...Array.from(clonedEl.querySelectorAll<HTMLElement>('*'))];
+        for (const node of nodes) {
+          if (!('style' in node)) continue;
+          const ls = cloneWin.getComputedStyle(node).letterSpacing;
+          if (ls && ls.endsWith('px')) {
+            const px = Number.parseFloat(ls);
+            if (Number.isFinite(px) && px < 0 && px >= -0.5) {
+              node.style.letterSpacing = '0px';
+            }
+          }
+        }
       }
     }
   });
@@ -294,21 +324,22 @@ export function canvasToBlob(
   });
 }
 
-function resolveCanonicalSize(
+export function resolveCanonicalSize(
   targetElement: HTMLElement,
-  options: { canonicalWidth?: number; canonicalHeight?: number }
-): { canonicalWidth: number; canonicalHeight: number; isInternshipCert: boolean; printableType: string } {
+  options: { canonicalWidth?: number; canonicalHeight?: number; orientation?: 'landscape' | 'portrait' } = {}
+): {
+  canonicalWidth: number;
+  canonicalHeight: number;
+  isLandscape: boolean;
+  isInternshipCert: boolean;
+  printableType: string;
+} {
   const printableType = targetElement.getAttribute('data-printable') || 'certificate';
   const isInternshipCert = printableType === 'certificate';
-  const canonicalWidth = options.canonicalWidth || (isInternshipCert ? 1414 : 850);
-  const canonicalHeight =
-    options.canonicalHeight ||
-    (isInternshipCert
-      ? 1000
-      : printableType === 'attendance-certificate' || printableType === 'attendance'
-      ? 1202
-      : 1277);
-  return { canonicalWidth, canonicalHeight, isInternshipCert, printableType };
+  const isLandscape = options.orientation ? options.orientation === 'landscape' : isInternshipCert;
+  const canonicalWidth = options.canonicalWidth || (isLandscape ? 1414 : 850);
+  const canonicalHeight = options.canonicalHeight || (isLandscape ? 1000 : 1202);
+  return { canonicalWidth, canonicalHeight, isLandscape, isInternshipCert, printableType };
 }
 
 /**
@@ -319,7 +350,7 @@ export async function renderElementToPdfBlob(
   targetElement: HTMLElement,
   options: ExportPdfOptions = {}
 ): Promise<Blob> {
-  const { canonicalWidth, canonicalHeight, isInternshipCert } = resolveCanonicalSize(
+  const { canonicalWidth, canonicalHeight, isLandscape } = resolveCanonicalSize(
     targetElement,
     options
   );
@@ -331,11 +362,11 @@ export async function renderElementToPdfBlob(
   const imgData = await blobToDataUrl(imageBlob);
 
   const { jsPDF } = await loadJsPdf();
-  const pdf = isInternshipCert
+  const pdf = isLandscape
     ? new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true })
     : new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
 
-  if (isInternshipCert) {
+  if (isLandscape) {
     pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210);
   } else {
     pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297);
@@ -373,10 +404,10 @@ export async function exportElementToA4Pdf(
     return false;
   }
 
-  const printableType = targetElement.getAttribute('data-printable') || 'certificate';
-  const isInternshipCert = printableType === 'certificate';
-  const canonicalWidth = options.canonicalWidth || (isInternshipCert ? 1414 : 850);
-  const canonicalHeight = options.canonicalHeight || (isInternshipCert ? 1000 : (printableType === 'attendance-certificate' || printableType === 'attendance' ? 1202 : 1277));
+  const { canonicalWidth, canonicalHeight, isLandscape } = resolveCanonicalSize(
+    targetElement,
+    options
+  );
   const scale = options.scale || DEFAULT_EXPORT_SCALE;
   const quality = options.quality ?? 0.92;
   const filename = options.filename || `ATIDETO_Official_Document_${Date.now()}.pdf`;
@@ -391,9 +422,8 @@ export async function exportElementToA4Pdf(
     const imgData = await blobToDataUrl(blob);
 
     const { jsPDF } = await loadJsPdf();
-    if (isInternshipCert) {
-      // Standard ISO A4 Landscape PDF (297mm x 210mm)
-      // Takes 100% complete space of A4 sheet, with ZERO white space in border sides
+    if (isLandscape) {
+      // Standard ISO A4 Landscape PDF (297mm x 210mm) — matches 1414x1000 cleanly
       const pdf = new jsPDF({
         orientation: 'landscape',
         unit: 'mm',
@@ -403,8 +433,7 @@ export async function exportElementToA4Pdf(
       pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210);
       pdf.save(filename);
     } else {
-      // Standard ISO A4 Portrait PDF (210mm x 297mm) for Attendance Certificate and Offer Letter
-      // Takes 100% complete space of A4 portrait sheet, with ZERO white space in border sides
+      // Standard ISO A4 Portrait PDF (210mm x 297mm) — matches 850x1202 cleanly
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
@@ -440,10 +469,7 @@ export async function exportElementToImage(
     return false;
   }
 
-  const printableType = targetElement.getAttribute('data-printable') || 'certificate';
-  const isInternshipCert = printableType === 'certificate';
-  const canonicalWidth = options.canonicalWidth || (isInternshipCert ? 1414 : 850);
-  const canonicalHeight = options.canonicalHeight || (isInternshipCert ? 1000 : (printableType === 'attendance-certificate' || printableType === 'attendance' ? 1202 : 1277));
+  const { canonicalWidth, canonicalHeight } = resolveCanonicalSize(targetElement, options);
   const scale = options.scale || DEFAULT_EXPORT_SCALE;
   const filename = options.filename || `ATIDETO_Official_Document_${Date.now()}.png`;
 
@@ -452,8 +478,8 @@ export async function exportElementToImage(
   try {
     const canvas = await captureElementToCanvas(targetElement, canonicalWidth, canonicalHeight, scale);
 
-    // Export directly at full resolution matching exact A4 aspect ratio (1414 x 1000 for landscape A4 certificate,
-    // 850 x 1202 for attendance, 850 x 1277 for offer letter) without any white letterbox padding or border lines.
+    // Export directly at full resolution matching exact ISO A4 aspect ratio (1414 x 1000 landscape,
+    // 850 x 1202 portrait for Attendance Certificate and Offer Letter) with zero white padding.
     const blob = await canvasToBlob(canvas, 'image/png');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

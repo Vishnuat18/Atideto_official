@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { clearAuthToken, hasAuthToken } from '@/lib/authToken';
 import {
@@ -17,8 +17,7 @@ import {
   Pencil,
   ChevronLeft,
   ChevronRight,
-  Server,
-  Sparkles
+  Server
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { mailApi, type MailAudience, type MailCampaign, type MailCampaignStatus, type MailStats } from '@/lib/mailApi';
@@ -72,8 +71,7 @@ function StatCard({
   label,
   value,
   hint,
-  icon,
-  tone
+  icon
 }: {
   label: string;
   value: number | string;
@@ -82,14 +80,14 @@ function StatCard({
   tone: string;
 }) {
   return (
-    <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
+    <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#64748B]">{label}</p>
-          <p className="mt-2 text-2xl font-black tracking-tight text-[#0F172A]">{value}</p>
-          <p className="mt-1 text-[11px] font-medium text-[#94A3B8]">{hint}</p>
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">{label}</p>
+          <p className="mt-1.5 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">{value}</p>
+          <p className="mt-1 text-[11px] text-neutral-500">{hint}</p>
         </div>
-        <div className={`p-2.5 rounded-xl ${tone}`}>{icon}</div>
+        <div className="text-neutral-400">{icon}</div>
       </div>
     </div>
   );
@@ -332,49 +330,52 @@ export default function MailsModule() {
   }
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto animate-in fade-in duration-200">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+    <div className="mx-auto max-w-6xl space-y-5 animate-in fade-in duration-200">
+      <div className="flex flex-col justify-between gap-3 border-b border-neutral-200/80 pb-4 lg:flex-row lg:items-center">
         <div>
-          <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#0066FF]">
-            <Sparkles size={14} />
-            Events
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#0F172A] tracking-tight mt-1">Email Campaigns</h1>
-          <p className="text-xs sm:text-sm text-[#64748B] mt-1.5 font-medium">
-            Build branded HTML emails, select recipients from MySQL, and track every send.
+          <h1 className="font-heading text-xl font-semibold tracking-tight text-neutral-950 sm:text-2xl">
+            Email Campaigns
+          </h1>
+          <p className="mt-0.5 text-xs font-medium text-neutral-500">
+            Zoho bulk mail dispatch &amp; tracking
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-[11px] font-bold ${
+            className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium ${
               providerConfigured === true
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                 : providerConfigured === false
-                  ? 'bg-red-50 text-red-700 border-red-200'
-                  : 'bg-slate-50 text-slate-600 border-slate-200'
+                  ? 'border-rose-200 bg-rose-50 text-rose-700'
+                  : 'border-neutral-200 bg-white text-neutral-600'
             }`}
             title={providerLabel}
           >
-            <Server size={14} />
-            {providerConfigured === true ? 'SMTP Connected' : providerConfigured === false ? 'SMTP Not Configured' : 'Checking SMTP'}
-            {providerLabel ? <span className="hidden xl:inline text-[10px] opacity-70">{providerLabel}</span> : null}
+            <Server size={13} />
+            <span>
+              {providerConfigured === true
+                ? 'Zoho Connected'
+                : providerConfigured === false
+                  ? 'Zoho Unconfigured'
+                  : 'Checking Zoho'}
+            </span>
           </div>
           <button
             type="button"
             onClick={() => loadData(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white text-[11px] font-bold text-[#475569] hover:bg-[#F8FAFC] disabled:opacity-60"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-60 cursor-pointer"
           >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-            Refresh
+            <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+            <span>Refresh</span>
           </button>
           <button
             type="button"
             onClick={() => openBuilder(null)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0052FF] text-white text-xs font-extrabold hover:bg-[#0043D6] shadow-sm"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-neutral-950 px-3.5 text-xs font-medium text-white hover:bg-neutral-800 cursor-pointer"
           >
-            <Plus size={16} />
-            Create Campaign
+            <Plus size={14} />
+            <span>Create Campaign</span>
           </button>
         </div>
       </div>
@@ -383,10 +384,11 @@ export default function MailsModule() {
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
           <AlertCircle size={17} className="shrink-0 mt-0.5" />
           <div>
-            <p className="font-bold">Email sending is not configured.</p>
+            <p className="font-bold">Zoho Mail sending is not configured.</p>
             <p className="mt-0.5 text-amber-700">
-              Add <code className="font-mono bg-amber-100 px-1 rounded">SMTP_USER</code> and{' '}
-              <code className="font-mono bg-amber-100 px-1 rounded">SMTP_PASS</code> to the server environment. Drafts and previews still work.
+              Add your Zoho Mail <code className="font-mono bg-amber-100 px-1 rounded">SMTP_USER</code>,{' '}
+              <code className="font-mono bg-amber-100 px-1 rounded">SMTP_PASS</code>, and{' '}
+              <code className="font-mono bg-amber-100 px-1 rounded">SMTP_HOST</code> to the server environment. Drafts and previews still work.
             </p>
           </div>
         </div>
@@ -431,27 +433,27 @@ export default function MailsModule() {
         ))}
       </div>
 
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="overflow-hidden rounded-xl border border-neutral-200/80 bg-white">
+        <div className="flex flex-col justify-between gap-3 border-b border-neutral-200/80 px-4 py-3.5 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2">
-            <Inbox size={17} className="text-[#0066FF]" />
-            <h2 className="text-sm font-extrabold text-[#0F172A]">Campaign History</h2>
-            <span className="px-2 py-0.5 rounded-full bg-[#F1F5F9] text-[10px] font-bold text-[#64748B]">{total}</span>
+            <Inbox size={15} className="text-neutral-500" />
+            <h2 className="font-heading text-sm font-semibold text-neutral-950">Campaigns</h2>
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-neutral-600">{total}</span>
           </div>
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
             <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search campaigns..."
-                className="w-full sm:w-56 rounded-xl border border-[#E2E8F0] bg-white pl-9 pr-3 py-2 text-xs font-medium text-[#0F172A] outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/10"
+                className="h-8 w-full rounded-lg border border-neutral-200 bg-white pl-9 pr-3 text-xs font-medium text-neutral-950 outline-none focus:border-neutral-950 sm:w-56"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
-              className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-bold text-[#475569] outline-none focus:border-[#0066FF]"
+              className="h-8 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none focus:border-neutral-950 cursor-pointer"
             >
               {STATUS_OPTIONS.map((status) => (
                 <option key={status} value={status}>
@@ -463,105 +465,102 @@ export default function MailsModule() {
         </div>
 
         {loading ? (
-          <div className="p-12 text-center text-xs font-medium text-[#64748B]">
-            <RefreshCw size={18} className="animate-spin mx-auto mb-3 text-[#0066FF]" />
+          <div className="p-12 text-center text-xs font-medium text-neutral-500">
+            <RefreshCw size={18} className="mx-auto mb-3 animate-spin text-neutral-500" />
             Loading campaigns...
           </div>
         ) : campaigns.length === 0 ? (
           <div className="p-12 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[#EFF6FF] text-[#0052FF] flex items-center justify-center mx-auto">
-              <Mail size={22} />
-            </div>
-            <p className="mt-3 text-sm font-extrabold text-[#0F172A]">No campaigns yet</p>
-            <p className="mt-1 text-xs text-[#64748B]">Create your first branded email campaign for students or your team.</p>
+            <Mail size={20} className="mx-auto text-neutral-400" />
+            <p className="mt-2.5 text-sm font-semibold text-neutral-950">No campaigns yet</p>
             <button
               type="button"
               onClick={() => openBuilder(null)}
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0052FF] text-white text-xs font-extrabold hover:bg-[#0043D6]"
+              className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg bg-neutral-950 px-3.5 text-xs font-medium text-white hover:bg-neutral-800 cursor-pointer"
             >
-              <Plus size={15} /> Create Campaign
+              <Plus size={14} /> Create Campaign
             </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[780px] text-left text-xs">
-              <thead className="bg-[#F8FAFC] text-[10px] uppercase tracking-wider text-[#64748B]">
+              <thead className="border-b border-neutral-200/80 bg-neutral-50/70 text-[11px] uppercase tracking-[0.06em] text-neutral-500">
                 <tr>
-                  <th className="px-4 py-3 font-extrabold">Campaign</th>
-                  <th className="px-4 py-3 font-extrabold">Status</th>
-                  <th className="px-4 py-3 font-extrabold">Recipients</th>
-                  <th className="px-4 py-3 font-extrabold">Created</th>
-                  <th className="px-4 py-3 font-extrabold text-right">Actions</th>
+                  <th className="px-4 py-2.5 font-medium">Campaign</th>
+                  <th className="px-4 py-2.5 font-medium">Status</th>
+                  <th className="px-4 py-2.5 font-medium">Recipients</th>
+                  <th className="px-4 py-2.5 font-medium">Created</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F1F5F9]">
+              <tbody className="divide-y divide-neutral-100">
                 {campaigns.map((campaign) => (
-                  <tr key={campaign.id} className="hover:bg-[#F8FAFC]/70 transition-colors">
+                  <tr key={campaign.id} className="transition-colors hover:bg-neutral-50/70">
                     <td className="px-4 py-3.5">
                       <button
                         type="button"
                         onClick={() => openDetail(campaign)}
-                        className="text-left group"
+                        className="group text-left cursor-pointer"
                       >
-                        <span className="block font-extrabold text-[#0F172A] group-hover:text-[#0052FF] transition-colors">
+                        <span className="block font-semibold text-neutral-950 transition-colors group-hover:underline">
                           {campaign.campaignName}
                         </span>
-                        <span className="block text-[11px] text-[#64748B] mt-0.5 max-w-[360px] truncate">
+                        <span className="mt-0.5 block max-w-[360px] truncate text-[11px] text-neutral-500">
                           {campaign.subject || 'No subject'}
                         </span>
-                        <span className="block text-[10px] font-mono text-[#94A3B8] mt-0.5">{campaign.campaignCode}</span>
+                        <span className="mt-0.5 block font-mono text-[10px] text-neutral-400">{campaign.campaignCode}</span>
                       </button>
                     </td>
                     <td className="px-4 py-3.5">
                       <StatusBadge status={campaign.status} />
                       {campaign.lastError ? (
-                        <p className="mt-1 text-[10px] text-red-600 max-w-[180px] truncate" title={campaign.lastError}>
+                        <p className="mt-1 max-w-[180px] truncate text-[10px] text-rose-600" title={campaign.lastError}>
                           {campaign.lastError}
                         </p>
                       ) : null}
                     </td>
                     <td className="px-4 py-3.5">
-                      <span className="font-black text-[#0F172A]">{campaign.recipientCount}</span>
-                      <span className="block text-[10px] text-[#94A3B8]">
-                        {campaign.selectedCategories?.length ? campaign.selectedCategories.join(', ') : 'audience not selected'}
+                      <span className="font-semibold tabular-nums text-neutral-950">{campaign.recipientCount}</span>
+                      <span className="block text-[10px] text-neutral-500">
+                        {campaign.selectedCategories?.length ? campaign.selectedCategories.join(', ') : 'No audience'}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 text-[11px] font-medium text-[#64748B]">{formatDate(campaign.createdAt)}</td>
+                    <td className="px-4 py-3.5 text-[11px] font-medium text-neutral-500 tabular-nums">{formatDate(campaign.createdAt)}</td>
                     <td className="px-4 py-3.5">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => openDetail(campaign)}
                           title="View campaign"
-                          className="p-2 rounded-lg text-[#64748B] hover:bg-[#EFF6FF] hover:text-[#0052FF]"
+                          className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-950 cursor-pointer"
                         >
-                          <Eye size={15} />
+                          <Eye size={14} />
                         </button>
                         {campaign.status === 'draft' ? (
                           <button
                             type="button"
                             onClick={() => openBuilder(campaign)}
                             title="Edit draft"
-                            className="p-2 rounded-lg text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+                            className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-950 cursor-pointer"
                           >
-                            <Pencil size={15} />
+                            <Pencil size={14} />
                           </button>
                         ) : null}
                         <button
                           type="button"
                           onClick={() => handleDuplicate(campaign)}
                           title="Duplicate campaign"
-                          className="p-2 rounded-lg text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+                          className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-950 cursor-pointer"
                         >
-                          <Copy size={15} />
+                          <Copy size={14} />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDelete(campaign)}
                           title="Delete campaign"
-                          className="p-2 rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600"
+                          className="rounded-lg p-1.5 text-neutral-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </td>
@@ -573,8 +572,8 @@ export default function MailsModule() {
         )}
 
         {total > pageSize && (
-          <div className="flex items-center justify-between gap-3 border-t border-[#E2E8F0] px-4 py-3">
-            <p className="text-[11px] font-medium text-[#64748B]">
+          <div className="flex items-center justify-between gap-3 border-t border-neutral-200/80 px-4 py-3">
+            <p className="text-[11px] font-medium text-neutral-500 tabular-nums">
               Page {page} of {totalPages}
             </p>
             <div className="flex items-center gap-1">
@@ -582,7 +581,7 @@ export default function MailsModule() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((value) => Math.max(1, value - 1))}
-                className="p-2 rounded-lg border border-[#E2E8F0] text-[#475569] disabled:opacity-40 hover:bg-[#F8FAFC]"
+                className="rounded-lg border border-neutral-200 p-1.5 text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 cursor-pointer"
               >
                 <ChevronLeft size={14} />
               </button>
@@ -590,7 +589,7 @@ export default function MailsModule() {
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
-                className="p-2 rounded-lg border border-[#E2E8F0] text-[#475569] disabled:opacity-40 hover:bg-[#F8FAFC]"
+                className="rounded-lg border border-neutral-200 p-1.5 text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 cursor-pointer"
               >
                 <ChevronRight size={14} />
               </button>
@@ -600,21 +599,21 @@ export default function MailsModule() {
       </div>
 
       {stats?.recentSent && stats.recentSent.length > 0 && (
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
-          <div className="flex items-center gap-2 mb-3">
-            <CheckCircle2 size={16} className="text-emerald-600" />
-            <h2 className="text-sm font-extrabold text-[#0F172A]">Recently Sent</h2>
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <CheckCircle2 size={15} className="text-emerald-600" />
+            <h2 className="font-heading text-sm font-semibold text-neutral-950">Recently Sent</h2>
           </div>
-          <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-2">
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
             {stats.recentSent.map((campaign) => (
               <button
                 key={campaign.id}
                 type="button"
                 onClick={() => openDetail(campaign)}
-                className="text-left rounded-xl border border-[#F1F5F9] bg-[#F8FAFC]/60 p-3 hover:border-[#BFDBFE] hover:bg-[#EFF6FF] transition"
+                className="rounded-lg border border-neutral-200/80 bg-neutral-50/50 p-3 text-left transition hover:border-neutral-300 hover:bg-white cursor-pointer"
               >
-                <p className="text-[11px] font-extrabold text-[#0F172A] truncate">{campaign.campaignName}</p>
-                <p className="text-[10px] text-[#64748B] mt-0.5">{campaign.recipientCount} recipients</p>
+                <p className="truncate text-xs font-semibold text-neutral-950">{campaign.campaignName}</p>
+                <p className="mb-1.5 mt-0.5 text-[11px] text-neutral-500 tabular-nums">{campaign.recipientCount} recipients</p>
                 <StatusBadge status={campaign.status} />
               </button>
             ))}

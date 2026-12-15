@@ -1,7 +1,8 @@
-﻿import React from 'react';
+import React from 'react';
 import background2Img from '@/assets/certificates/background2.webp';
-import atidetoLogoImg from '@/assets/certificates/atideto-logo.webp';
 import atidetoSealImg from '@/assets/certificates/atideto-seal.webp';
+import { CertificateBrandLockup } from './CertificateBrandLockup';
+import { formatDurationLabel } from '@/constants/registrationOptions';
 
 export interface AuthenticAttendanceData {
   studentName: string;
@@ -60,10 +61,7 @@ export const AuthenticAttendanceCertificateCanvas: React.FC<AuthenticAttendanceC
 }) => {
   const effSealSize = sealSize;
   const department = data.department || 'B.E Computer Science & Engineering';
-  const rawDuration = (data.duration || '30 Days').trim();
-  const formattedDuration = rawDuration.toLowerCase().includes('day') || rawDuration.toLowerCase().includes('month')
-    ? rawDuration
-    : `${rawDuration} Days`;
+  const formattedDuration = formatDurationLabel(data.duration, '30 Days');
   const totalWorkingDays = data.totalWorkingDays ?? data.totalDays ?? 26;
   const presentDays = data.presentDays ?? 26;
   const attendancePct = data.attendancePct !== undefined && data.attendancePct !== ''
@@ -109,96 +107,105 @@ export const AuthenticAttendanceCertificateCanvas: React.FC<AuthenticAttendanceC
       />
 
       {/* Inner Content Layer */}
-      <div className="relative z-10 w-full h-full flex flex-col justify-between p-[52px_72px_145px_72px]">
+      <div className="relative z-10 w-full h-full flex flex-col justify-between p-[56px_72px_124px_72px]">
         
-        {/* Top Header Row with Centered Official Logo */}
+        {/* Top Header Row with Centered Official Brand Lockup */}
         <div 
           className="flex items-center justify-center pt-1" 
-          style={{ width: '100%', minHeight: '85px', height: '85px' }}
+          style={{ width: '100%', minHeight: '88px', height: '88px' }}
         >
-          <img
-            src={atidetoLogoImg}
-            alt="ATIDETO Technologies"
-            crossOrigin="anonymous"
-            style={{
-              height: '82px',
-              width: 'auto',
-              maxHeight: '82px',
-              maxWidth: '280px',
-              objectFit: 'contain',
-              display: 'block'
-            }}
-            className="h-[82px] w-auto object-contain"
-          />
+          <CertificateBrandLockup height={84} />
         </div>
 
         {/* Center Content Section */}
-        <div className="flex-1 flex flex-col justify-center -mt-2 space-y-5 text-center">
+        <div className="flex-1 flex flex-col justify-center space-y-5 text-center py-4">
           
           {/* Main Title Block - Single Line */}
           <div>
-            <h1 className="font-serif text-[34px] font-black leading-tight text-[#0052cc] tracking-wide uppercase whitespace-nowrap">
+            <h1
+              style={{
+                fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif",
+                fontStyle: 'normal',
+                lineHeight: 1.2,
+              }}
+              className="text-[34px] font-extrabold text-[#0052cc] tracking-[0.04em] uppercase whitespace-nowrap m-0"
+            >
               CERTIFICATE OF ATTENDANCE
             </h1>
-            <div className="w-20 h-1 bg-[#0052cc] mx-auto rounded-full mt-3.5 mb-5" />
+            <div className="w-24 h-1 bg-[#0052cc] mx-auto rounded-full mt-4 mb-3" />
           </div>
 
           {/* Subheading */}
           <div>
-            <p className="text-[15px] text-slate-600 font-medium">
+            <p className="text-[15px] text-slate-600 font-medium m-0">
               This is to certify that
             </p>
           </div>
 
           {/* Recipient Student Name */}
           <div className="py-1">
-            <h2 className="font-serif text-[42px] font-black text-[#0b2545] tracking-tight">
+            <h2
+              style={{
+                fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif",
+                fontStyle: 'normal',
+                lineHeight: 1.2,
+              }}
+              className="text-[42px] font-extrabold text-[#0b2545] tracking-[0.01em] uppercase m-0"
+            >
               {data.studentName}
             </h2>
           </div>
 
           {/* Paragraph 1 */}
-          <div className="max-w-[710px] mx-auto text-[14.5px] leading-[1.8] text-slate-700">
-            <p>
+          <div className="max-w-[706px] mx-auto text-[14.5px] leading-[1.82] text-slate-700 pt-1">
+            <p className="m-0">
               bearing <strong className="text-slate-900">Register Number / Roll Number {data.registerNo}</strong>, a student of the <strong className="text-slate-900">{department}</strong> at <strong className="text-slate-900">{data.collegeName}</strong>, has attended the internship conducted by <strong className="text-[#0052cc]">ATIDETO Technologies</strong> in the domain of <strong className="text-slate-900">{data.domain}</strong>.
             </p>
           </div>
 
           {/* Paragraph 2 */}
-          <div className="max-w-[710px] mx-auto text-[14.5px] leading-[1.8] text-slate-700">
-            <p>
+          <div className="max-w-[706px] mx-auto text-[14.5px] leading-[1.82] text-slate-700">
+            <p className="m-0">
               The internship was undertaken from <strong className="text-slate-900">{formatAttendanceDate(data.startDate)}</strong> to <strong className="text-slate-900">{formatAttendanceDate(data.endDate)}</strong>, for a total duration of <strong className="text-slate-900">{formattedDuration}</strong>, with a recorded attendance of <strong className="text-slate-900">{presentDays} out of {totalWorkingDays} working days ({attendancePct})</strong>.
             </p>
           </div>
 
           {/* Paragraph 3 */}
-          <div className="max-w-[690px] mx-auto text-[13.5px] leading-[1.7] text-slate-600 pt-2 pb-4">
-            <p>
+          <div className="max-w-[690px] mx-auto text-[13.5px] leading-[1.75] text-slate-600 pt-2">
+            <p className="m-0">
               This certificate is issued upon request for academic records, institutional documentation, and internship attendance verification.
             </p>
           </div>
 
         </div>
 
-        {/* Bottom Section: ID & Date on Left | Signature Area on Right with centered Founder under line */}
-        <div className="grid grid-cols-2 items-end pt-2 pb-2">
+        {/* Bottom Section: Single-Line Certificate ID & Date on Left | Seal & Founder on Right */}
+        <div className="flex items-end justify-between gap-6 pt-4 pb-2">
           
-          {/* Left Column: Metadata */}
-          <div className="space-y-1.5 text-[13px] text-slate-700 font-medium">
-            <p className="flex items-center gap-2">
-              <span className="w-28 text-slate-600">Certificate ID</span>
-              <span className="text-slate-400">:</span>
-              <strong className="font-mono text-slate-900 font-bold">{data.certId}</strong>
-            </p>
-            <p className="flex items-center gap-2">
-              <span className="w-28 text-slate-600">Date of Issue</span>
-              <span className="text-slate-400">:</span>
-              <strong className="text-slate-900 font-semibold">{formatAttendanceDate(data.issueDate)}</strong>
-            </p>
+          {/* Left Column: Metadata — locked to one line per row so Certificate ID never wraps */}
+          <div
+            data-certificate-meta="true"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '108px 14px max-content',
+              rowGap: '10px',
+              alignItems: 'center',
+              fontSize: '13px',
+              lineHeight: 1.35,
+            }}
+            className="text-slate-700 font-medium shrink-0"
+          >
+            <span className="text-slate-600 whitespace-nowrap">Certificate ID</span>
+            <span className="text-slate-400 text-center">:</span>
+            <strong className="font-mono text-slate-900 font-bold whitespace-nowrap">{data.certId}</strong>
+
+            <span className="text-slate-600 whitespace-nowrap">Date of Issue</span>
+            <span className="text-slate-400 text-center">:</span>
+            <strong className="text-slate-900 font-semibold whitespace-nowrap">{formatAttendanceDate(data.issueDate)}</strong>
           </div>
 
           {/* Right Column: Signature Space (Founder and Atideto Technologies centered directly with the blue line) */}
-          <div className="flex flex-col items-center ml-auto w-56 text-center pr-2">
+          <div className="flex flex-col items-center ml-auto w-56 text-center shrink-0 pr-2">
             <div className="flex justify-center items-center mb-1.5">
               <img
                 src={atidetoSealImg}

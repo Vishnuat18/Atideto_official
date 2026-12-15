@@ -483,3 +483,14 @@ export function calculateDurationFromDates(startDateStr: string, endDateStr: str
 
   return `${diffDays} Days`;
 }
+
+/**
+ * Formats duration strings consistently (e.g. "15" -> "15 Days") across all certificates and offer letters.
+ */
+export function formatDurationLabel(raw?: string | null, fallback = '30 Days'): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return fallback;
+  if (/(day|month|week|year)/i.test(clean)) return clean;
+  if (/^\d+(\.\d+)?$/.test(clean)) return `${clean} Days`;
+  return clean;
+}

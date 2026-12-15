@@ -14,6 +14,8 @@ export interface StudentCohortRecord {
   degree: string;
   gradYear: string;
   academicBatch?: string;
+  batch?: string;
+  qrCampaignId?: string | null;
   department?: string;
   gender?: string;
   mode?: string;
@@ -27,6 +29,11 @@ export interface StudentCohortRecord {
   score: number;
   feePaid: string;
   feeTotal: string;
+  assignedFeePaise?: number | null;
+  paidAmountPaise?: number;
+  legacyOpeningPaidPaise?: number;
+  feeWaived?: boolean;
+  feeVersion?: number;
   paymentStatus: string;
   certId: string;
   offerNo: string;
@@ -1105,8 +1112,9 @@ export const CLIENTS_CACHE_KEY = 'atideto_crm_clients';
 export function parseCurrencyNumber(val: any): number {
   if (val === null || val === undefined) return 0;
   if (typeof val === 'number') return isNaN(val) ? 0 : val;
-  const str = String(val).replace(/[^0-9]/g, '');
-  return parseInt(str, 10) || 0;
+  const cleaned = String(val).replace(/[^0-9.-]/g, '');
+  const parsed = Number.parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 // Canonical domain normalizer to merge duplicate tracks & spelling/casing variations
@@ -1185,19 +1193,10 @@ export function normalizeDomain(domain?: string): string {
     .join(' ');
 }
 
-// Canonical college normalizer to trim whitespace and harmonize variations
+// Canonical college normalizer: trims trailing whitespace/commas without rewriting distinct names or abbreviations
 export function normalizeCollege(college?: string): string {
-  if (!college) return 'Mahendra College of Engineering';
-  const clean = String(college).trim().replace(/[\s,]+$/, '');
-  const lower = clean.toLowerCase();
-
-  if (lower.includes('mahendra') || lower.includes('mahindra')) {
-    return 'Mahendra College of Engineering';
-  }
-  if (lower.includes('anna univ')) {
-    return 'Anna University';
-  }
-  return clean;
+  if (!college) return '';
+  return String(college).trim().replace(/[\s,]+$/, '');
 }
 
 export const FINALIZED_PAYMENTS_KEY = 'atideto_finalized_payments';
@@ -1674,6 +1673,13 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
     return digits.length >= 10 ? digits.slice(-10) : digits;
   };
 
+  // Internal system IDs (e.g. AT-STU-2026-...) must never replace a real
+  // university register / roll number, and vice-versa.
+  const isInternalStudentId = (value?: string) => {
+    const v = String(value || '').trim();
+    return !v || /^AT-/i.test(v) || /^usr/i.test(v);
+  };
+
   const getFinPayment = (id?: string, email?: string): FinalizedPaymentRecord | undefined => {
     const idKey = (id || '').toLowerCase().trim();
     const emailKey = (email || '').toLowerCase().trim();
@@ -1689,18 +1695,39 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
     const rawPhone = (raw.phone || '').trim();
     const phoneDigits = getPhoneDigits(rawPhone);
 
-    // Identify if student already exists by ID, email, or 10-digit phone
+    // Identify if student already exists by ID, email, or 10-digit phone (only when emails/regNos don't conflict)
+    const rawRegNo = !isInternalStudentId(raw.registerNumber) ? String(raw.registerNumber).trim() : '';
     let existingKey: string | undefined;
     if (rawId && mergedMap.has(rawId.toLowerCase())) {
       existingKey = rawId.toLowerCase();
     } else if (rawEmail && emailToKey.has(rawEmail)) {
       existingKey = emailToKey.get(rawEmail);
     } else if (phoneDigits && phoneDigits.length >= 10 && phoneToKey.has(phoneDigits)) {
-      existingKey = phoneToKey.get(phoneDigits);
+      const candidateKey = phoneToKey.get(phoneDigits);
+      const candidate = candidateKey ? mergedMap.get(candidateKey) : undefined;
+      if (candidate) {
+        const candReg = !isInternalStudentId(candidate.registerNumber) ? String(candidate.registerNumber).trim() : '';
+        const emailConflict = Boolean(rawEmail && candidate.email && rawEmail !== candidate.email.toLowerCase());
+        const regConflict = Boolean(rawRegNo && candReg && rawRegNo.toLowerCase() !== candReg.toLowerCase());
+        if (!emailConflict && !regConflict) {
+          existingKey = candidateKey;
+        }
+      }
     }
+
+    const extractGradYear = (val?: string, batchVal?: string): string => {
+      const direct = String(val || '').trim();
+      if (/^\d{4}$/.test(direct)) return direct;
+      const fromDirect = direct.match(/\b(20\d{2})\b/);
+      if (fromDirect) return fromDirect[1];
+      const fromBatch = String(batchVal || '').match(/\b(20\d{2})\b/);
+      if (fromBatch) return fromBatch[1];
+      return '';
+    };
 
     const normDomain = normalizeDomain(raw.domain || raw.course || raw.course_interest || raw.courseInterest);
     const normCollege = normalizeCollege(raw.college);
+    const rawDomainClean = String(raw.domain || raw.course || raw.course_interest || raw.courseInterest || '').trim();
 
     if (existingKey && mergedMap.has(existingKey)) {
       // Merge with existing record
@@ -1737,12 +1764,23 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
 
       const paymentStatus = fin ? fin.paymentStatus : (existing.paymentStatus || raw.paymentStatus || 'Pending Admin Decision');
 
-      // College & Dates: the first-seen (authoritative) record always wins so a
-      // stale local cache can never overwrite fresh cloud values.
-      const collegeVal = 'Mahendra College of Engineering';
+      // College & Dates: preserve the exact submitted value; only fall back to
+      // normalization/defaults when the field is genuinely empty.
+      const collegeVal = String(existing.college || raw.college || '').trim() || normalizeCollege(raw.college);
       const startDateVal = existing.startDate || raw.startDate || '2026-09-14';
       const endDateVal = existing.endDate || raw.endDate || '2026-10-14';
       const durationVal = existing.duration || raw.duration || '30 Days';
+
+      // Keep a real register/roll number even when it differs from the internal ID.
+      const realRegisterNumber =
+        !isInternalStudentId(existing.registerNumber)
+          ? String(existing.registerNumber).trim()
+          : !isInternalStudentId(raw.registerNumber)
+            ? String(raw.registerNumber).trim()
+            : (raw.registerNumber || existing.registerNumber || chosenId);
+
+      const chosenDomain = String(existing.domain || existing.course || '').trim() || rawDomainClean || normDomain;
+      const chosenGradYear = extractGradYear(existing.gradYear || raw.gradYear, existing.academicBatch || raw.academicBatch) || '2027';
 
       // Existing record in storage always takes priority over default/canonical values
       const mergedRecord: StudentCohortRecord = {
@@ -1754,9 +1792,13 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
         phone: existing.phone || rawPhone,
         college: collegeVal,
         degree: existing.degree || raw.degree || 'B.Tech Information Technology',
-        gradYear: existing.gradYear || raw.gradYear || '2027',
-        course: existing.course || existing.domain || normDomain,
-        domain: existing.domain || existing.course || normDomain,
+        gradYear: chosenGradYear,
+        academicBatch: existing.academicBatch || raw.academicBatch,
+        department: existing.department || raw.department,
+        gender: existing.gender || raw.gender,
+        mode: existing.mode || raw.mode,
+        course: existing.course ? existing.course : chosenDomain,
+        domain: existing.domain ? existing.domain : chosenDomain,
         startDate: startDateVal,
         endDate: endDateVal,
         duration: durationVal,
@@ -1769,7 +1811,7 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
         certId: existing.certId || raw.certId || '',
         offerNo: existing.offerNo || raw.offerNo || '',
         attendanceCertId: existing.attendanceCertId || raw.attendanceCertId || '',
-        issueDate: existing.issueDate || raw.issueDate || '2026-10-14',
+        issueDate: existing.issueDate || raw.issueDate || existing.endDate || raw.endDate || endDateVal || startDateVal || '2026-10-14',
         createdAt: existing.createdAt || (raw as any).createdAt || '',
         status: existing.status || (raw.status as any) || 'active',
         tools: (existing.tools && existing.tools.length > 0) ? existing.tools : (raw.tools || ['React', 'Node.js', 'Express', 'MongoDB']),
@@ -1777,7 +1819,7 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
         certGenerated: existing.certGenerated !== undefined ? existing.certGenerated : Boolean(raw.certGenerated),
         sentToAdministration: existing.sentToAdministration !== undefined ? existing.sentToAdministration : Boolean(raw.sentToAdministration),
         certHold: Boolean(existing.certHold !== undefined ? existing.certHold : raw.certHold),
-        registerNumber: chosenId,
+        registerNumber: realRegisterNumber,
         project: existing.project || raw.project || '',
         offerLetterStatus: existing.offerLetterStatus ?? raw.offerLetterStatus,
         offerLetterDate: existing.offerLetterDate ?? raw.offerLetterDate,
@@ -1813,17 +1855,22 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
 
       const paymentStatus = fin ? fin.paymentStatus : (raw.paymentStatus || 'Pending Admin Decision');
 
+      const newGradYear = extractGradYear(raw.gradYear, raw.academicBatch) || '2027';
       const newRecord: StudentCohortRecord = {
         id: assignedId,
         studentId: assignedId,
         name: rawName,
         email: rawEmail,
         phone: rawPhone,
-        college: normCollege,
+        college: String(raw.college || '').trim() || normCollege,
         degree: raw.degree || 'B.Tech Information Technology',
-        gradYear: raw.gradYear || '2027',
-        course: normDomain,
-        domain: normDomain,
+        gradYear: newGradYear,
+        academicBatch: raw.academicBatch,
+        department: raw.department,
+        gender: raw.gender,
+        mode: raw.mode,
+        course: rawDomainClean || normDomain,
+        domain: rawDomainClean || normDomain,
         startDate: raw.startDate || '2026-09-14',
         endDate: raw.endDate || '2026-10-14',
         duration: raw.duration || '30 Days',
@@ -1836,7 +1883,7 @@ export function deduplicateAndMergeStudents(list: (Partial<StudentCohortRecord> 
         certId: raw.certId || '',
         offerNo: raw.offerNo || '',
         attendanceCertId: raw.attendanceCertId || '',
-        issueDate: raw.issueDate || raw.startDate || '2026-10-14',
+        issueDate: raw.issueDate || raw.endDate || raw.startDate || '2026-10-14',
         createdAt: (raw as any).createdAt || '',
         status: (raw.status as any) || 'active',
         tools: (raw.tools && raw.tools.length > 0) ? raw.tools : ['React', 'Node.js', 'Express', 'MongoDB'],
@@ -1954,19 +2001,50 @@ export function addStudentToRegistry(studentData: Partial<StudentCohortRecord>):
   const current = getStoredStudents();
   const id = (studentData.id || studentData.studentId || '').trim().toLowerCase();
   const email = (studentData.email || '').trim().toLowerCase();
-  const existingIdx = current.findIndex(s => {
+  const regNo = (studentData.registerNumber || '').trim().toLowerCase();
+  const hasRealRegNo = Boolean(regNo && !/^at-/i.test(regNo) && !/^usr/i.test(regNo));
+
+  const isMatch = (s: StudentCohortRecord) => {
     const sId = (s.id || '').trim().toLowerCase();
     const sStudentId = (s.studentId || '').trim().toLowerCase();
     const sEmail = (s.email || '').trim().toLowerCase();
-    return (id && (sId === id || sStudentId === id)) || (email && sEmail === email);
-  });
+    const sRegNo = (s.registerNumber || '').trim().toLowerCase();
+    return (
+      (id && (sId === id || sStudentId === id)) ||
+      (email && sEmail === email) ||
+      (hasRealRegNo && (sRegNo === regNo || sId === regNo || sStudentId === regNo))
+    );
+  };
+
+  const existingIdx = current.findIndex(isMatch);
+
   if (existingIdx !== -1) {
-    const updated = [...current];
-    updated[existingIdx] = { ...updated[existingIdx], ...studentData };
-    saveStoredStudents(updated);
-    return updated;
+    const existing = current[existingIdx];
+    const cleanPatch: Partial<StudentCohortRecord> = {};
+    for (const [k, v] of Object.entries(studentData)) {
+      if (v === undefined) continue;
+      if (typeof v === 'string' && v.trim() === '' && String((existing as any)[k] || '').trim() !== '') {
+        continue;
+      }
+      (cleanPatch as any)[k] = v;
+    }
+    const updatedRecord: StudentCohortRecord = {
+      ...existing,
+      ...cleanPatch,
+      createdAt: existing.createdAt || studentData.createdAt || new Date().toISOString()
+    };
+    // Put updated record first and drop stale duplicate matches so newly imported details always win
+    const nonMatching = current.filter(s => !isMatch(s));
+    const reordered = [updatedRecord, ...nonMatching];
+    const merged = deduplicateAndMergeStudents(reordered);
+    saveStoredStudents(merged);
+    return merged;
   }
-  const merged = deduplicateAndMergeStudents([studentData, ...current]);
+  const newStudentWithTimestamp: Partial<StudentCohortRecord> = {
+    ...studentData,
+    createdAt: studentData.createdAt || new Date().toISOString()
+  };
+  const merged = deduplicateAndMergeStudents([newStudentWithTimestamp, ...current]);
   saveStoredStudents(merged);
   return merged;
 }
@@ -1992,16 +2070,41 @@ export function updateStudentInRegistry(id: string, updates: Partial<StudentCoho
   const current = getStoredStudents();
   const cleanId = id.trim().toLowerCase();
   const targetEmail = (updates.email || '').trim().toLowerCase();
+  const targetRegNo = (updates.registerNumber || '').trim().toLowerCase();
+  const hasRealRegNo = Boolean(targetRegNo && !/^at-/i.test(targetRegNo) && !/^usr/i.test(targetRegNo));
 
   const matchesTarget = (st: StudentCohortRecord) => {
     const stId = (st.id || '').trim().toLowerCase();
     const stStudentId = (st.studentId || '').trim().toLowerCase();
     const stEmail = (st.email || '').trim().toLowerCase();
-    return stId === cleanId || stStudentId === cleanId || Boolean(targetEmail && stEmail === targetEmail);
+    const stRegNo = (st.registerNumber || '').trim().toLowerCase();
+    return (
+      stId === cleanId ||
+      stStudentId === cleanId ||
+      Boolean(targetEmail && stEmail === targetEmail) ||
+      Boolean(hasRealRegNo && (stRegNo === targetRegNo || stId === targetRegNo || stStudentId === targetRegNo))
+    );
   };
 
-  // Never allow a document ID update to collide with another student's ID.
-  const sanitizedUpdates: Partial<StudentCohortRecord> = { ...updates };
+  // Never allow a document ID update to collide with another student's ID, and never blank out core submitted fields via undefined/empty patch.
+  const sanitizedUpdates: Partial<StudentCohortRecord> = {};
+  const protectedNonEmptyFields = new Set([
+    'name',
+    'college',
+    'domain',
+    'course',
+    'startDate',
+    'endDate',
+    'duration',
+    'certId',
+    'offerNo',
+    'attendanceCertId',
+    'registerNumber',
+  ]);
+  for (const [key, value] of Object.entries(updates)) {
+    if (value === undefined) continue;
+    (sanitizedUpdates as any)[key] = value;
+  }
   for (const field of ['certId', 'offerNo', 'attendanceCertId'] as const) {
     const raw = sanitizedUpdates[field];
     if (!raw) continue;
@@ -2015,7 +2118,15 @@ export function updateStudentInRegistry(id: string, updates: Partial<StudentCoho
   const next = current.map(st => {
     if (!matchesTarget(st)) return st;
     // Strictly preserve untouched fields while applying updates
-    const nextRecord = { ...st, ...sanitizedUpdates };
+    const effectiveUpdates: Partial<StudentCohortRecord> = { ...sanitizedUpdates };
+    for (const field of protectedNonEmptyFields) {
+      const nextVal = (effectiveUpdates as any)[field];
+      const prevVal = (st as any)[field];
+      if (typeof nextVal === 'string' && nextVal.trim() === '' && String(prevVal || '').trim() !== '') {
+        delete (effectiveUpdates as any)[field];
+      }
+    }
+    const nextRecord = { ...st, ...effectiveUpdates };
     if (!nextRecord.certId) nextRecord.certId = st.certId;
     if (!nextRecord.offerNo) nextRecord.offerNo = st.offerNo;
     if (!nextRecord.attendanceCertId) nextRecord.attendanceCertId = st.attendanceCertId;

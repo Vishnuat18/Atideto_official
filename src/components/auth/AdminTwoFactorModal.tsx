@@ -3,31 +3,20 @@ import {
   ShieldCheck,
   Smartphone,
   Mail,
-  Key,
-  QrCode,
   ArrowRight,
   ChevronRight,
-  CheckCircle2,
   AlertCircle,
-  Copy,
-  Check,
   RefreshCw,
   X,
-  Lock
 } from 'lucide-react';
 import {
-  DEFAULT_ADMIN_TOTP_SECRET,
-  verifyTotpCode,
-  verifyBackupRecoveryCode,
-  getStoredBackupCodes,
-  sendAdminEmail2FaPasscode,
-  verifyAdminEmail2FaPasscode,
   getTotpRemainingSeconds,
-  generateTotpQrCodeDataUrl
+  sendServerEmail2FaPasscode,
+  verifyServer2FaCode
 } from '@/lib/totp';
 import { toast } from 'sonner';
 
-type TwoFactorMethod = 'totp' | 'email' | 'backup' | 'try_another_way';
+type TwoFactorMethod = 'totp' | 'email' | 'try_another_way';
 
 interface AdminTwoFactorModalProps {
   isOpen: boolean;
@@ -44,17 +33,28 @@ export default function AdminTwoFactorModal({
   tempUser,
   onSuccess
 }: AdminTwoFactorModalProps) {
-  const [method, setMethod] = useState<TwoFactorMethod>('totp');
+  const pre2faToken: string = tempUser?.__pre2faToken || '';
+  const availableMethods: string[] = Array.isArray(tempUser?.__methods)
+    ? tempUser.__methods
+    : ['email'];
+  const supportsTotp = availableMethods.includes('totp');
+
+  const [method, setMethod] = useState<TwoFactorMethod>(() => (supportsTotp ? 'totp' : 'email'));
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [backupCode, setBackupCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [copiedKey, setCopiedKey] = useState(false);
-  const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(getTotpRemainingSeconds());
   const [emailResendTimer, setEmailResendTimer] = useState<number>(0);
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setMethod(availableMethods.includes('totp') ? 'totp' : 'email');
+      setOtpDigits(['', '', '', '', '', '']);
+      setError('');
+    }
+  }, [isOpen]);
 
   // Live 30-second countdown timer for Google Authenticator TOTP
   useEffect(() => {
@@ -73,14 +73,6 @@ export default function AdminTwoFactorModal({
     }, 1000);
     return () => clearInterval(timer);
   }, [emailResendTimer]);
-
-  // Load QR code on mount
-  useEffect(() => {
-    if (!isOpen) return;
-    generateTotpQrCodeDataUrl(email || 'admin@atideto.in')
-      .then(url => setQrCodeUrl(url))
-      .catch(err => console.warn('QR generation notice:', err));
-  }, [isOpen, email]);
 
   // Auto-focus first input box when method opens
   useEffect(() => {
@@ -101,12 +93,10 @@ export default function AdminTwoFactorModal({
     setOtpDigits(newDigits);
     setError('');
 
-    // Auto move to next input box
     if (clean && index < 5) {
       inputRefs.current[index + 1]?.focus();
     }
 
-    // Auto verify if all 6 digits are typed
     if (clean && index === 5 && newDigits.every(d => d !== '')) {
       executeVerification(newDigits.join(''));
     }
@@ -134,93 +124,66 @@ export default function AdminTwoFactorModal({
     }
   };
 
-  // Main 2FA verification logic
+  // Server-verified 2FA authentication (no client-side secrets)
   const executeVerification = async (codeToVerify?: string) => {
     setError('');
+    if (!pre2faToken) {
+      setError('Pre-authentication session expired. Close and sign in again.');
+      return;
+    }
+
+    const activeMethod = method === 'try_another_way' ? 'email' : method;
+    const fullCode = (codeToVerify || otpDigits.join('')).trim();
+    if (fullCode.length !== 6) {
+      setError('Please enter the 6-digit verification passcode.');
+      return;
+    }
+
     setLoading(true);
-
     try {
-      if (method === 'totp') {
-        const fullCode = codeToVerify || otpDigits.join('');
-        if (fullCode.length !== 6) {
-          setError('Please enter the complete 6-digit Google Authenticator code.');
-          setLoading(false);
-          return;
-        }
-
-        const isValid = await verifyTotpCode(fullCode, DEFAULT_ADMIN_TOTP_SECRET);
-        if (isValid) {
-          toast.success('Google Authenticator verified successfully');
-          onSuccess(tempUser);
-          return;
-        } else {
-          setError('Invalid or expired code. Please check your Google Authenticator app and try again.');
-        }
-      } else if (method === 'email') {
-        const fullCode = codeToVerify || otpDigits.join('');
-        if (fullCode.length !== 6) {
-          setError('Please enter the 6-digit passcode sent to your email.');
-          setLoading(false);
-          return;
-        }
-
-        const isValid = verifyAdminEmail2FaPasscode(email, fullCode);
-        if (isValid) {
-          toast.success('Email 2FA passcode verified');
-          onSuccess(tempUser);
-          return;
-        } else {
-          setError('Invalid or expired email passcode. Please request a new one.');
-        }
-      } else if (method === 'backup') {
-        if (!backupCode.trim()) {
-          setError('Please enter your 8-digit emergency recovery code.');
-          setLoading(false);
-          return;
-        }
-
-        const activeCodes = getStoredBackupCodes();
-        const { valid } = verifyBackupRecoveryCode(backupCode, activeCodes);
-
-        if (valid) {
-          toast.success('Emergency backup code accepted');
-          onSuccess(tempUser);
-          return;
-        } else {
-          setError('Invalid emergency backup code. Please verify the characters.');
-        }
+      const res = await verifyServer2FaCode({
+        pre2faToken,
+        method: activeMethod,
+        code: fullCode,
+      });
+      if (res.success && res.token && res.user) {
+        toast.success('Two-factor authentication verified');
+        onSuccess({ ...res.user, __authToken: res.token, token: res.token });
+        return;
       }
+      setError(res.error || 'Invalid or expired verification code.');
     } catch (err: any) {
-      setError(err.message || 'Verification failed. Please try again.');
+      setError(err?.message || 'Verification failed. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  // Trigger Email OTP send
+  // Trigger Email OTP send from server
   const handleSendEmailCode = async () => {
+    if (!pre2faToken) {
+      setError('Session expired. Please sign in again.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      const res = await sendAdminEmail2FaPasscode(email);
-      toast.success(res.message, {
-        description: 'Code expires in 5 minutes. Please check your inbox or spam.'
-      });
-      setEmailResendTimer(30);
-      setMethod('email');
-      setOtpDigits(['', '', '', '', '', '']);
-    } catch (e: any) {
+      const res = await sendServerEmail2FaPasscode(pre2faToken);
+      if (res.success) {
+        toast.success(res.message || 'Verification code sent', {
+          description: 'Code expires in 5 minutes. Please check your inbox or spam.'
+        });
+        setEmailResendTimer(30);
+        setMethod('email');
+        setOtpDigits(['', '', '', '', '', '']);
+      } else {
+        setError(res.error || 'Failed to dispatch email code.');
+      }
+    } catch {
       setError('Failed to dispatch email code.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleCopySecretKey = () => {
-    navigator.clipboard.writeText(DEFAULT_ADMIN_TOTP_SECRET);
-    setCopiedKey(true);
-    toast.success('Secret key copied to clipboard');
-    setTimeout(() => setCopiedKey(false), 2000);
   };
 
   return (
@@ -373,30 +336,32 @@ export default function AdminTwoFactorModal({
             </div>
 
             <div className="space-y-2.5">
-              {/* Option 1: Google Authenticator */}
-              <button
-                type="button"
-                onClick={() => {
-                  setMethod('totp');
-                  setError('');
-                }}
-                className="w-full p-4 rounded-2xl bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-[#0066FF]/40 text-left transition flex items-center justify-between cursor-pointer group"
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#0066FF]/10 text-[#38BDF8] flex items-center justify-center shrink-0">
-                    <Smartphone size={20} />
+              {/* Option 1: Google Authenticator (shown when server TOTP configured) */}
+              {supportsTotp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMethod('totp');
+                    setError('');
+                  }}
+                  className="w-full p-4 rounded-2xl bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-[#0066FF]/40 text-left transition flex items-center justify-between cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-[#0066FF]/10 text-[#38BDF8] flex items-center justify-center shrink-0">
+                      <Smartphone size={20} />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-white group-hover:text-[#38BDF8] transition">
+                        Google Authenticator App
+                      </h4>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Use the 6-digit rolling passcode from your mobile app
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white group-hover:text-[#38BDF8] transition">
-                      Google Authenticator App
-                    </h4>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Use the 6-digit rolling passcode from your mobile app
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight size={16} className="text-slate-500 group-hover:text-white transition" />
-              </button>
+                  <ChevronRight size={16} className="text-slate-500 group-hover:text-white transition" />
+                </button>
+              )}
 
               {/* Option 2: Email Passcode */}
               <button
@@ -419,39 +384,14 @@ export default function AdminTwoFactorModal({
                 </div>
                 <ChevronRight size={16} className="text-slate-500 group-hover:text-white transition" />
               </button>
-
-              {/* Option 3: Emergency Backup Code */}
-              <button
-                type="button"
-                onClick={() => {
-                  setMethod('backup');
-                  setError('');
-                }}
-                className="w-full p-4 rounded-2xl bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-[#0066FF]/40 text-left transition flex items-center justify-between cursor-pointer group"
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
-                    <Key size={20} />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white group-hover:text-amber-300 transition">
-                      Emergency Backup Code
-                    </h4>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Enter one of your 8-digit single-use recovery codes
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight size={16} className="text-slate-500 group-hover:text-white transition" />
-              </button>
             </div>
 
             <button
               type="button"
-              onClick={() => setMethod('totp')}
+              onClick={() => setMethod(supportsTotp ? 'totp' : 'email')}
               className="w-full py-2.5 text-xs text-slate-400 hover:text-white transition cursor-pointer text-center"
             >
-              Back to Authenticator
+              Back
             </button>
           </div>
         )}
@@ -469,9 +409,19 @@ export default function AdminTwoFactorModal({
               <p className="text-sm text-slate-300 font-medium pt-1">
                 Enter the 6-digit code sent to <strong className="text-white">{email}</strong>
               </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  disabled={emailResendTimer > 0 || loading}
+                  onClick={handleSendEmailCode}
+                  className="text-xs font-semibold text-purple-300 hover:text-white underline disabled:opacity-50 cursor-pointer"
+                >
+                  {emailResendTimer > 0 ? `Passcode sent (resend in ${emailResendTimer}s)` : 'Send Email Passcode'}
+                </button>
+              </div>
             </div>
 
-            {/* 6 Digit Input Boxes (Optimized for Mobile & Native Feel) */}
+            {/* 6 Digit Input Boxes */}
             <div className="flex justify-center items-center gap-1.5 xs:gap-2 sm:gap-2.5 max-w-full px-0.5" onPaste={handlePaste}>
               {otpDigits.map((digit, idx) => (
                 <input
@@ -515,79 +465,6 @@ export default function AdminTwoFactorModal({
                   className="text-slate-400 hover:text-white disabled:opacity-50 transition cursor-pointer"
                 >
                   {emailResendTimer > 0 ? `Resend code in ${emailResendTimer}s` : 'Resend code'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setMethod('try_another_way')}
-                  className="text-[#38BDF8] hover:text-[#67E8F9] transition flex items-center gap-1 cursor-pointer font-semibold"
-                >
-                  <span>Try another way</span>
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ═════════════════════════════════════════════════════════════════════ */}
-        {/* 4. OPTION C: EMERGENCY BACKUP RECOVERY CODE                          */}
-        {/* ═════════════════════════════════════════════════════════════════════ */}
-        {method === 'backup' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="text-center space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                <Key size={13} />
-                <span>Emergency Backup Code</span>
-              </div>
-              <p className="text-sm text-slate-300 font-medium pt-1">
-                Enter one of your 8-digit single-use emergency recovery passcodes
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">
-                8-Digit Backup Code
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. 8F4K-92MN"
-                value={backupCode}
-                onChange={(e) => {
-                  setBackupCode(e.target.value.toUpperCase());
-                  setError('');
-                }}
-                className="w-full px-4 py-3 text-center text-lg font-mono font-bold tracking-widest rounded-xl bg-slate-900 border border-slate-800 text-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 outline-none transition uppercase"
-              />
-              <p className="text-[11px] text-slate-500 mt-2 text-center">
-                Each emergency code can only be used once.
-              </p>
-            </div>
-
-            {error && (
-              <div className="flex items-center gap-2 p-3 text-xs text-red-300 bg-red-950/40 border border-red-800/50 rounded-xl">
-                <AlertCircle size={15} className="shrink-0 text-red-400" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <div className="space-y-3">
-              <button
-                type="button"
-                onClick={() => executeVerification()}
-                disabled={loading || !backupCode.trim()}
-                className="w-full py-3.5 px-4 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer"
-              >
-                {loading ? <RefreshCw size={16} className="animate-spin" /> : 'Verify Backup Code'}
-              </button>
-
-              <div className="flex items-center justify-between text-xs pt-1">
-                <button
-                  type="button"
-                  onClick={() => setMethod('totp')}
-                  className="text-slate-400 hover:text-white transition cursor-pointer"
-                >
-                  Use Authenticator App
                 </button>
 
                 <button

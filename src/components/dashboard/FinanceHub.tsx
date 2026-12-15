@@ -1,33 +1,38 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Wallet,
-  TrendingUp,
-  FileSpreadsheet,
-  BarChart2,
-  Plus,
-  Download,
-  Calendar,
-  ChevronDown,
-  Search,
-  X,
-  RefreshCw,
-  AlertTriangle,
-  CheckCircle2,
   ArrowUpRight,
-  ArrowDownRight,
+  BarChart2,
+  Calendar,
+  FileSpreadsheet,
+  GraduationCap,
+  Loader2,
+  TrendingUp,
+  Wallet,
+  X,
 } from 'lucide-react';
-import { FinanceOverview } from './FinanceOverview';
-import { RevenueTab } from './RevenueTab';
-import { ExpensesTab } from './ExpensesTab';
-import { ProfitReportTab } from './ProfitReportTab';
-import type { RevenueRecord, ExpenseRecord, DatePreset } from '@/lib/financeTypes';
-import { getPeriodBounds, getPeriodLabel } from '@/lib/financeCalculations';
+import type { DatePreset, ExpenseRecord, RevenueRecord } from '@/lib/financeTypes';
 import { DATE_PRESETS } from '@/lib/financeTypes';
-import { migrateHistoricalData, getMigrationStatus, setMigrationStatus } from '@/lib/financeMigration';
+import { getPeriodBounds, getPeriodLabel } from '@/lib/financeCalculations';
+import { getMigrationStatus, migrateHistoricalData, setMigrationStatus } from '@/lib/financeMigration';
+import { hasAuthToken } from '@/lib/authToken';
 import { toast } from 'sonner';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
 
-type FinanceSubTab = 'overview' | 'revenue' | 'expenses' | 'profit';
-type RevenueViewMode = 'all' | 'client-payments';
+const FinanceOverview = lazyWithRetry(() =>
+  import('./FinanceOverview').then((m) => ({ default: m.FinanceOverview }))
+);
+const StudentFeesTab = lazyWithRetry(() =>
+  import('./StudentFeesTab').then((m) => ({ default: m.StudentFeesTab }))
+);
+const RevenueTab = lazyWithRetry(() => import('./RevenueTab').then((m) => ({ default: m.RevenueTab })));
+const ExpensesTab = lazyWithRetry(() => import('./ExpensesTab').then((m) => ({ default: m.ExpensesTab })));
+const ProfitReportTab = lazyWithRetry(() =>
+  import('./ProfitReportTab').then((m) => ({ default: m.ProfitReportTab }))
+);
+
+export type FinanceSubTab = 'overview' | 'student-fees' | 'revenue' | 'expenses' | 'profit';
+export type RevenueViewMode = 'all' | 'client-payments';
 
 interface FinanceHubProps {
   revenueList: RevenueRecord[];
@@ -41,6 +46,17 @@ interface FinanceHubProps {
   currentUserEmail: string;
   initialSubTab?: FinanceSubTab;
   initialRevenueView?: RevenueViewMode;
+  selectedStudentIds?: string[];
+  setSelectedStudentIds?: React.Dispatch<React.SetStateAction<string[]>>;
+  bulkTotalFeeChoice?: string;
+  setBulkTotalFeeChoice?: (val: string) => void;
+  bulkPaymentChoice?: string;
+  setBulkPaymentChoice?: (val: string) => void;
+  bulkPaymentAmount?: string;
+  setBulkPaymentAmount?: (val: string) => void;
+  onBulkPaymentUpdate?: () => void;
+  onEditStudent?: (student: any) => void;
+  onOpenDossier?: (student: any) => void;
 }
 
 export function FinanceHub({
@@ -55,43 +71,67 @@ export function FinanceHub({
   currentUserEmail,
   initialSubTab = 'overview',
   initialRevenueView = 'all',
+  selectedStudentIds = [],
+  setSelectedStudentIds,
+  bulkTotalFeeChoice = '₹700',
+  setBulkTotalFeeChoice,
+  bulkPaymentChoice = 'Paid in Full',
+  setBulkPaymentChoice,
+  bulkPaymentAmount = '100% Full Paid',
+  setBulkPaymentAmount,
+  onBulkPaymentUpdate,
+  onEditStudent,
+  onOpenDossier,
 }: FinanceHubProps) {
   const [activeSubTab, setActiveSubTab] = useState<FinanceSubTab>(initialSubTab);
-  const [revenueViewMode, setRevenueViewMode] = useState<'all' | 'client-payments'>(initialRevenueView);
+  const [revenueViewMode, setRevenueViewMode] = useState<RevenueViewMode>(initialRevenueView);
   const [datePreset, setDatePreset] = useState<DatePreset>('this_month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showCustomPicker, setShowCustomPicker] = useState(false);
   const [migrationDone, setMigrationDone] = useState(false);
 
+  // Sync sub-tab & revenue filter when parent workspace navigation updates props
+  useEffect(() => {
+    setActiveSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    setRevenueViewMode(initialRevenueView);
+  }, [initialRevenueView]);
+
   const period = useMemo(() => {
     if (datePreset === 'custom') {
-      return { start: customStart, end: customEnd, label: getPeriodLabel('custom', customStart, customEnd) };
+      return {
+        start: customStart,
+        end: customEnd,
+        label: getPeriodLabel('custom', customStart, customEnd),
+      };
     }
     const bounds = getPeriodBounds(datePreset);
     return { ...bounds, label: getPeriodLabel(datePreset) };
   }, [datePreset, customStart, customEnd]);
 
   useEffect(() => {
-    if (!migrationDone && !getMigrationStatus()) {
-      migrateHistoricalData(paymentsList, students, crmClients, expensesList, currentUserEmail)
-        .then(result => {
+    // Only backfill legacy local data in offline demo mode when SQL auth is inactive
+    if (!migrationDone && !hasAuthToken() && !getMigrationStatus() && revenueList.length === 0 && expenseList.length === 0) {
+      migrateHistoricalData(paymentsList, students, crmClients, expensesList, currentUserEmail).then(
+        (result) => {
           setRevenueList(result.revenue);
           setExpenseList(result.expenses);
           setMigrationStatus();
           setMigrationDone(true);
-          toast.success('Historical finance data imported successfully');
-        });
+        }
+      );
     } else {
+      setMigrationStatus();
       setMigrationDone(true);
     }
   }, []);
 
   const handleDatePresetChange = (preset: DatePreset) => {
     setDatePreset(preset);
-    if (preset !== 'custom') {
-      setShowCustomPicker(false);
-    }
+    if (preset !== 'custom') setShowCustomPicker(false);
   };
 
   const handleCustomDateChange = (start: string, end: string) => {
@@ -101,16 +141,122 @@ export function FinanceHub({
   };
 
   const subTabs: { id: FinanceSubTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: 'Overview', icon: <TrendingUp size={16} /> },
-    { id: 'revenue', label: 'Revenue', icon: <Wallet size={16} /> },
-    { id: 'expenses', label: 'Expenses', icon: <FileSpreadsheet size={16} /> },
-    { id: 'profit', label: 'Profit Report', icon: <BarChart2 size={16} /> },
+    { id: 'overview', label: 'Overview', icon: <TrendingUp size={15} /> },
+    { id: 'student-fees', label: 'Student Fees', icon: <GraduationCap size={15} /> },
+    { id: 'revenue', label: 'Revenue & Clients', icon: <Wallet size={15} /> },
+    { id: 'expenses', label: 'Expenses', icon: <FileSpreadsheet size={15} /> },
+    { id: 'profit', label: 'Profit Report', icon: <BarChart2 size={15} /> },
   ];
 
-  const renderTabContent = () => {
-    switch (activeSubTab) {
-      case 'overview':
-        return (
+  const fallbackLoader = (
+    <div className="p-12 rounded-2xl bg-white border border-[#E2E8F0] flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
+      <Loader2 size={16} className="animate-spin" />
+      <span>Loading financial workspace...</span>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="flex flex-col gap-3 border-b border-neutral-200/80 pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-heading text-xl font-semibold tracking-tight text-neutral-950 sm:text-2xl">
+            Finance
+          </h1>
+          <p className="mt-0.5 text-xs font-medium text-neutral-500">
+            Student fees, revenue, expenses &amp; net margin
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex h-9 flex-wrap items-center rounded-lg border border-neutral-200 bg-neutral-100/70 p-0.5">
+            {subTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs transition cursor-pointer ${
+                  activeSubTab === tab.id
+                    ? 'bg-white text-neutral-950 font-medium shadow-2xs'
+                    : 'text-neutral-500 hover:text-neutral-950'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+          <Link
+            to="/finance"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-neutral-950 px-3 text-xs font-medium text-white hover:bg-neutral-800 transition"
+          >
+            <span>Mobile Tracker</span>
+            <ArrowUpRight size={13} />
+          </Link>
+        </div>
+      </div>
+
+      {activeSubTab !== 'student-fees' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200/80 bg-white px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {DATE_PRESETS.map((preset) => (
+              <button
+                key={preset.value}
+                type="button"
+                onClick={() => handleDatePresetChange(preset.value)}
+                className={`h-7 rounded-md px-2.5 text-xs font-medium transition cursor-pointer ${
+                  datePreset === preset.value
+                    ? 'bg-neutral-950 text-white'
+                    : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-950'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {showCustomPicker && datePreset === 'custom' && (
+            <div className="flex items-center gap-2 border-l border-neutral-200 pl-3">
+              <input
+                type="date"
+                value={customStart}
+                onChange={(e) => handleCustomDateChange(e.target.value, customEnd)}
+                className="h-7 rounded-md border border-neutral-200 px-2 text-xs"
+                max={customEnd || undefined}
+              />
+              <span className="text-xs text-neutral-400">to</span>
+              <input
+                type="date"
+                value={customEnd}
+                onChange={(e) => handleCustomDateChange(customStart, e.target.value)}
+                className="h-7 rounded-md border border-neutral-200 px-2 text-xs"
+                min={customStart || undefined}
+              />
+              <button
+                type="button"
+                onClick={() => setShowCustomPicker(false)}
+                className="p-1 text-neutral-400 hover:text-neutral-900 cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 text-xs text-neutral-500">
+            <span className="tabular-nums">{period.label}</span>
+            <button
+              type="button"
+              onClick={() => setShowCustomPicker(true)}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+            >
+              <Calendar size={11} />
+              <span>Custom</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <Suspense fallback={fallbackLoader}>
+        {activeSubTab === 'overview' && (
           <FinanceOverview
             revenueList={revenueList}
             expenseList={expenseList}
@@ -118,9 +264,24 @@ export function FinanceHub({
             students={students}
             crmClients={crmClients}
           />
-        );
-      case 'revenue':
-        return (
+        )}
+        {activeSubTab === 'student-fees' && (
+          <StudentFeesTab
+            students={students}
+            selectedStudentIds={selectedStudentIds}
+            setSelectedStudentIds={setSelectedStudentIds || (() => {})}
+            bulkTotalFeeChoice={bulkTotalFeeChoice}
+            setBulkTotalFeeChoice={setBulkTotalFeeChoice || (() => {})}
+            bulkPaymentChoice={bulkPaymentChoice}
+            setBulkPaymentChoice={setBulkPaymentChoice || (() => {})}
+            bulkPaymentAmount={bulkPaymentAmount}
+            setBulkPaymentAmount={setBulkPaymentAmount || (() => {})}
+            onBulkPaymentUpdate={onBulkPaymentUpdate || (() => {})}
+            onEditStudent={onEditStudent || (() => {})}
+            onOpenDossier={onOpenDossier || (() => {})}
+          />
+        )}
+        {activeSubTab === 'revenue' && (
           <RevenueTab
             revenueList={revenueList}
             setRevenueList={setRevenueList}
@@ -131,129 +292,23 @@ export function FinanceHub({
             initialViewMode={revenueViewMode}
             onViewModeChange={setRevenueViewMode}
           />
-        );
-      case 'expenses':
-        return (
+        )}
+        {activeSubTab === 'expenses' && (
           <ExpensesTab
             expenseList={expenseList}
             setExpenseList={setExpenseList}
             period={period}
             currentUserEmail={currentUserEmail}
           />
-        );
-      case 'profit':
-        return (
+        )}
+        {activeSubTab === 'profit' && (
           <ProfitReportTab
             revenueList={revenueList}
             expenseList={expenseList}
             period={period}
           />
-        );
-    }
-  };
-
-  return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[#000000] text-white">
-              <TrendingUp size={18} />
-            </span>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#0F172A] tracking-tight">
-              Finance Hub
-            </h1>
-          </div>
-          <p className="text-xs text-[#64748B] mt-1">
-            Unified revenue tracking, expense management, and profit analysis
-          </p>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs">
-        <div className="flex items-center gap-2">
-          <Calendar className="text-slate-500" size={14} />
-          <span className="text-xs font-semibold text-slate-600">Period:</span>
-          
-          <div className="flex items-center gap-1">
-            {DATE_PRESETS.map(preset => (
-              <button
-                key={preset.value}
-                type="button"
-                onClick={() => handleDatePresetChange(preset.value)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition ${
-                  datePreset === preset.value
-                    ? 'bg-[#000000] text-white shadow-xs'
-                    : 'text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-                }`}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {showCustomPicker && datePreset === 'custom' && (
-          <div className="flex items-center gap-2 ml-2 border-l border-[#E2E8F0] pl-3">
-            <input
-              type="date"
-              value={customStart}
-              onChange={e => handleCustomDateChange(e.target.value, customEnd)}
-              className="px-2 py-1.5 text-xs rounded border border-[#E2E8F0] focus:outline-none focus:border-black"
-              max={customEnd || undefined}
-            />
-            <span className="text-slate-400">to</span>
-            <input
-              type="date"
-              value={customEnd}
-              onChange={e => handleCustomDateChange(customStart, e.target.value)}
-              className="px-2 py-1.5 text-xs rounded border border-[#E2E8F0] focus:outline-none focus:border-black"
-              min={customStart || undefined}
-            />
-            <button
-              type="button"
-              onClick={() => setShowCustomPicker(false)}
-              className="p-1 text-slate-500 hover:text-slate-700"
-            >
-              <X size={14} />
-            </button>
-          </div>
         )}
-
-        <div className="flex-1" />
-
-        <div className="flex items-center gap-2 border-l border-[#E2E8F0] pl-4">
-          <span className="text-xs text-[#64748B] font-medium">{period.label}</span>
-          <button
-            type="button"
-            onClick={() => setShowCustomPicker(true)}
-            className="px-2 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#F1F5F9] border border-[#E2E8F0] rounded-xl transition flex items-center gap-1 cursor-pointer"
-          >
-            <Calendar size={12} />
-            <span>Custom</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2 p-2 bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs">
-        {subTabs.map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveSubTab(tab.id)}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
-              activeSubTab === tab.id
-                ? 'bg-[#000000] text-white shadow-xs'
-                : 'text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-            }`}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-          </button>
-        ))}
-      </div>
-
-      {renderTabContent()}
+      </Suspense>
     </div>
   );
 }

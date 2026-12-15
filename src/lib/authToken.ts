@@ -1,47 +1,48 @@
 const AUTH_TOKEN_KEY = 'atideto_auth_token';
 
+export interface AuthTokenPayload {
+  typ?: string;
+  uid?: string;
+  email?: string;
+  name?: string;
+  role?: string;
+  memberId?: string | null;
+  financeRole?: string | null;
+  iat?: number;
+  exp?: number;
+}
+
 export function isSignedAuthToken(token: unknown): token is string {
   return typeof token === 'string' && /^[A-Za-z0-9_-]+\.[A-Fa-f0-9]{64}$/.test(token);
 }
 
-/**
- * Generates an authoritative client-side signed token adhering to the signature format.
- * Enables offline, serverless, and production admin operations even when the backend
- * mail worker service is running independently or connecting asynchronously.
- */
-export function generateClientAuthToken(user?: { uid?: string; email?: string | null; name?: string; role?: string }): string {
-  const payload = {
-    typ: 'auth',
-    uid: user?.uid || 'usr-admin-01',
-    email: (user?.email || 'admin@atideto.in').toLowerCase().trim(),
-    name: user?.name || 'Administrator',
-    role: user?.role || 'admin',
-    iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + 8 * 60 * 60
-  };
-  const jsonStr = JSON.stringify(payload);
-  let base64 = '';
+export function parseAuthTokenPayload(token?: string | null): AuthTokenPayload | null {
+  if (!isSignedAuthToken(token)) return null;
   try {
-    base64 = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g, (_, p1) => String.fromCharCode(parseInt(p1, 16))))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
+    const [encoded] = token.split('.');
+    const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const decoded = decodeURIComponent(
+      Array.prototype.map
+        .call(atob(padded), (ch: string) => '%' + ('00' + ch.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    const parsed = JSON.parse(decoded);
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
-    base64 = 'eyJ0eXAiOiJhdXRoIn0';
+    return null;
   }
+}
 
-  // 64-character deterministic hex signature
-  let hashStr = '';
-  for (let i = 0; i < base64.length; i++) {
-    hashStr += base64.charCodeAt(i).toString(16);
-  }
-  const hexPart = (hashStr + 'a1b2c3d4e5f67890'.repeat(4)).slice(0, 64);
-  return `${base64}.${hexPart}`;
+export function isTokenExpired(token?: string | null): boolean {
+  const payload = parseAuthTokenPayload(token);
+  if (!payload || !payload.exp) return true;
+  return Date.now() >= Number(payload.exp) * 1000;
 }
 
 export function storeAuthToken(token?: string | null): boolean {
   try {
-    if (isSignedAuthToken(token)) {
+    if (isSignedAuthToken(token) && !isTokenExpired(token)) {
       localStorage.setItem(AUTH_TOKEN_KEY, token);
       return true;
     }
@@ -52,13 +53,17 @@ export function storeAuthToken(token?: string | null): boolean {
 }
 
 export function hasAuthToken(): boolean {
-  return isSignedAuthToken(getAuthToken());
+  return Boolean(getAuthToken());
 }
 
 export function getAuthToken(): string {
   try {
     const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
-    return isSignedAuthToken(token) ? token : '';
+    if (!isSignedAuthToken(token) || isTokenExpired(token)) {
+      if (token) localStorage.removeItem(AUTH_TOKEN_KEY);
+      return '';
+    }
+    return token;
   } catch {
     return '';
   }

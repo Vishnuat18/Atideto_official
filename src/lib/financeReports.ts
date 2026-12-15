@@ -1,21 +1,34 @@
 import type { RevenueRecord, ExpenseRecord, ProfitReportData } from './financeTypes';
-import { formatCurrency, formatDateForInput } from './financeCalculations';
+import { formatCurrency } from './financeCalculations';
+
+function formatIstReportDate(value: Date = new Date()): string {
+  return value.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 export async function generateRevenueReport(
   revenue: RevenueRecord[],
   filters: { source?: string; status?: string; start: string; end: string }
 ): Promise<{ pdfBlob: Blob; csvBlob: Blob }> {
+  const startKey = String(filters.start || '').slice(0, 10);
+  const endKey = String(filters.end || '').slice(0, 10);
   const filtered = revenue.filter(r => {
+    if (r.reconciliationStatus === 'reversal_pair' || r.reconciliationStatus === 'ambiguous_zero_bulk') return false;
+    if (r.entryType === 'refund' && r.reversesTxnId) return false;
     if (filters.source && filters.source !== 'all' && r.source !== filters.source) return false;
     if (filters.status && filters.status !== 'all' && r.status !== filters.status) return false;
-    const recordDate = new Date(r.date);
-    const startDate = new Date(filters.start);
-    const endDate = new Date(filters.end);
-    endDate.setHours(23, 59, 59, 999);
-    return recordDate >= startDate && recordDate <= endDate;
+    const recKey = String(r.date || '').slice(0, 10);
+    if (!recKey) return false;
+    if (startKey && recKey < startKey) return false;
+    if (endKey && recKey > endKey) return false;
+    return true;
   });
 
-  const confirmed = filtered.filter(r => r.status === 'confirmed');
+  const confirmed = filtered.filter(r => r.status === 'confirmed' && r.entryType !== 'refund');
   const totalAmount = confirmed.reduce((sum, r) => sum + r.amount, 0);
 
   const { jsPDF } = await import('jspdf');
@@ -26,9 +39,9 @@ export async function generateRevenueReport(
   doc.text('Atideto Technologies', 14, 15);
   doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
-  doc.text('Revenue Report', 14, 22);
-  doc.text(`Period: ${formatDateForInput(new Date(filters.start))} to ${formatDateForInput(new Date(filters.end))}`, 14, 28);
-  doc.text(`Generated: ${new Date().toLocaleDateString('en-IN')}`, 14, 34);
+  doc.text('Revenue Report (Asia/Kolkata)', 14, 22);
+  doc.text(`Period: ${startKey || 'Start'} to ${endKey || 'Present'}`, 14, 28);
+  doc.text(`Generated: ${formatIstReportDate()}`, 14, 34);
   doc.text(`Total Records: ${filtered.length} | Confirmed: ${confirmed.length} | Total: ${formatCurrency(totalAmount)}`, 14, 40);
 
   const headers = ['Date', 'Source', 'Payer', 'Reference', 'Amount (INR)', 'Method', 'Status', 'Txn Ref', 'Notes'];
@@ -68,14 +81,16 @@ export async function generateExpenseReport(
   expenses: ExpenseRecord[],
   filters: { status?: string; category?: string; start: string; end: string }
 ): Promise<{ pdfBlob: Blob; csvBlob: Blob }> {
+  const startKey = String(filters.start || '').slice(0, 10);
+  const endKey = String(filters.end || '').slice(0, 10);
   const filtered = expenses.filter(e => {
     if (filters.status && filters.status !== 'all' && e.status !== filters.status) return false;
     if (filters.category && filters.category !== 'all' && e.category !== filters.category) return false;
-    const recordDate = new Date(e.date);
-    const startDate = new Date(filters.start);
-    const endDate = new Date(filters.end);
-    endDate.setHours(23, 59, 59, 999);
-    return recordDate >= startDate && recordDate <= endDate;
+    const expKey = String(e.date || '').slice(0, 10);
+    if (!expKey) return false;
+    if (startKey && expKey < startKey) return false;
+    if (endKey && expKey > endKey) return false;
+    return true;
   });
 
   const approved = filtered.filter(e => e.status === 'approved');
@@ -89,9 +104,9 @@ export async function generateExpenseReport(
   doc.text('Atideto Technologies', 14, 15);
   doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
-  doc.text('Expense Report', 14, 22);
-  doc.text(`Period: ${formatDateForInput(new Date(filters.start))} to ${formatDateForInput(new Date(filters.end))}`, 14, 28);
-  doc.text(`Generated: ${new Date().toLocaleDateString('en-IN')}`, 14, 34);
+  doc.text('Expense Report (Asia/Kolkata)', 14, 22);
+  doc.text(`Period: ${startKey || 'Start'} to ${endKey || 'Present'}`, 14, 28);
+  doc.text(`Generated: ${formatIstReportDate()}`, 14, 34);
   doc.text(`Total Records: ${filtered.length} | Approved: ${approved.length} | Total Approved: ${formatCurrency(totalAmount)}`, 14, 40);
 
   const headers = ['Date', 'Title', 'Category', 'Vendor', 'Amount (INR)', 'Status', 'Submitted By', 'Proof', 'Txn Ref', 'Notes'];
@@ -137,9 +152,9 @@ export async function generateProfitReport(data: ProfitReportData): Promise<{ pd
   doc.text('Atideto Technologies', 14, 15);
   doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
-  doc.text('Profit & Loss Report', 14, 22);
+  doc.text('Operational Cash Flow Summary (Un-audited)', 14, 22);
   doc.text(`Period: ${data.period.label} (${data.period.start} to ${data.period.end})`, 14, 28);
-  doc.text(`Generated: ${new Date().toLocaleDateString('en-IN')}`, 14, 34);
+  doc.text(`Generated: ${formatIstReportDate()}`, 14, 34);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
@@ -152,7 +167,7 @@ export async function generateProfitReport(data: ProfitReportData): Promise<{ pd
     ['Service Revenue', formatCurrency(data.serviceRevenue)],
     ['Total Revenue', formatCurrency(data.totalRevenue)],
     ['Approved Expenses', formatCurrency(data.approvedExpenses)],
-    ['Net Profit / (Loss)', formatCurrency(data.netProfit)],
+    ['Operational Net Cash (Un-audited)', formatCurrency(data.netProfit)],
   ];
 
   (doc as any).autoTable({
@@ -237,9 +252,9 @@ export async function generateProfitReport(data: ProfitReportData): Promise<{ pd
   const pdfBlob = doc.output('blob');
 
   const csvParts: string[] = [];
-  csvParts.push('Atideto Technologies,Profit & Loss Report');
+  csvParts.push('Atideto Technologies,Operational Cash Flow Summary (Un-audited)');
   csvParts.push(`Period,${data.period.label} (${data.period.start} to ${data.period.end})`);
-  csvParts.push(`Generated,${new Date().toLocaleDateString('en-IN')}`);
+  csvParts.push(`Generated,${formatIstReportDate()}`);
   csvParts.push('');
   csvParts.push('Summary');
   csvParts.push('Metric,Amount (INR)');

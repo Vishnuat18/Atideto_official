@@ -1,5 +1,4 @@
 import { initializeApp } from "firebase/app";
-import { getAnalytics, isSupported } from "firebase/analytics";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
@@ -28,12 +27,16 @@ const db = getFirestore(app);
 // Firebase Storage
 const storage = getStorage(app);
 
-// Firebase Analytics (conditional — not available in all environments)
-let analytics: ReturnType<typeof getAnalytics> | null = null;
-isSupported().then((supported) => {
-  if (supported) {
-    analytics = getAnalytics(app);
-  }
-});
+// Firebase Analytics (loaded dynamically only when supported)
+let analytics: any = null;
+import("firebase/analytics")
+  .then(async ({ getAnalytics, isSupported }) => {
+    if (await isSupported()) {
+      analytics = getAnalytics(app);
+    }
+  })
+  .catch(() => {
+    /* ignore in unsupported environments */
+  });
 
 export { app, auth, db, storage, analytics };

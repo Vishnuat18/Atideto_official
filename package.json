@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "db:migrate": "node server/migrate.cjs",
-    "test:mail": "node --test server/mail/tests/mail.test.cjs"
+    "test:mail": "node --test server/mail/tests/mail.test.cjs",
+    "test:finance": "node --test server/finance/tests/finance.test.cjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

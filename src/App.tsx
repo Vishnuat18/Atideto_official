@@ -3,44 +3,47 @@ import { Toaster as Sonner } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
-import { useState, Suspense, lazy, useEffect } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { Suspense, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { HelmetProvider } from 'react-helmet-async';
 
-import Navigation from '@/components/layout/Navigation';
-import PreFooterCTA from '@/components/layout/PreFooterCTA';
-import Footer from '@/components/layout/Footer';
 import BackToTop from '@/components/features/BackToTop';
-import FloatingLetsTalk from '@/components/layout/FloatingLetsTalk';
 import ScrollToTop from '@/components/layout/ScrollToTop';
-import CookieBanner from '@/components/layout/CookieBanner';
 import LogoLoader from '@/components/ui/LogoLoader';
 import { ThemeProvider } from '@/context/ThemeContext';
 import ErrorBoundary from '@/components/layout/ErrorBoundary';
 import RouteSeoInjector from '@/components/seo/RouteSeoInjector';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import { initIdlePreload } from '@/utils/preload';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
 
-const Index = lazy(() => import('./pages/Index'));
-const Services = lazy(() => import('./pages/Services'));
-const ServiceDetail = lazy(() => import('./pages/ServiceDetail'));
-const Courses = lazy(() => import('./pages/Courses'));
-const CourseDetail = lazy(() => import('./pages/CourseDetail'));
-const InternshipDetail = lazy(() => import('./pages/InternshipDetail'));
-const Academy = lazy(() => import('./pages/Academy'));
-const About = lazy(() => import('./pages/About'));
-const ClientConnect = lazy(() => import('./pages/ClientConnect'));
-const Login = lazy(() => import('./pages/Login'));
-const RequirementGathering = lazy(() => import('./pages/RequirementGathering'));
-const NotFound = lazy(() => import('./pages/NotFound'));
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Profile = lazy(() => import('./pages/Profile'));
-const BotPage = lazy(() => import('./pages/BotPage'));
-const Careers = lazy(() => import('./pages/Careers'));
-const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
-const TermsAndConditions = lazy(() => import('./pages/TermsAndConditions'));
-const StudentVerify = lazy(() => import('./pages/StudentVerify'));
-const QrRegistration = lazy(() => import('./pages/QrRegistration'));
+const Navigation = lazyWithRetry(() => import('@/components/layout/Navigation'));
+const PreFooterCTA = lazyWithRetry(() => import('@/components/layout/PreFooterCTA'));
+const Footer = lazyWithRetry(() => import('@/components/layout/Footer'));
+const FloatingLetsTalk = lazyWithRetry(() => import('@/components/layout/FloatingLetsTalk'));
+const CookieBanner = lazyWithRetry(() => import('@/components/layout/CookieBanner'));
+
+const Index = lazyWithRetry(() => import('./pages/Index'));
+const Services = lazyWithRetry(() => import('./pages/Services'));
+const ServiceDetail = lazyWithRetry(() => import('./pages/ServiceDetail'));
+const Courses = lazyWithRetry(() => import('./pages/Courses'));
+const CourseDetail = lazyWithRetry(() => import('./pages/CourseDetail'));
+const InternshipDetail = lazyWithRetry(() => import('./pages/InternshipDetail'));
+const Academy = lazyWithRetry(() => import('./pages/Academy'));
+const About = lazyWithRetry(() => import('./pages/About'));
+const ClientConnect = lazyWithRetry(() => import('./pages/ClientConnect'));
+const Login = lazyWithRetry(() => import('./pages/Login'));
+const RequirementGathering = lazyWithRetry(() => import('./pages/RequirementGathering'));
+const NotFound = lazyWithRetry(() => import('./pages/NotFound'));
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
+const Profile = lazyWithRetry(() => import('./pages/Profile'));
+const BotPage = lazyWithRetry(() => import('./pages/BotPage'));
+const Careers = lazyWithRetry(() => import('./pages/Careers'));
+const PrivacyPolicy = lazyWithRetry(() => import('./pages/PrivacyPolicy'));
+const TermsAndConditions = lazyWithRetry(() => import('./pages/TermsAndConditions'));
+const StudentVerify = lazyWithRetry(() => import('./pages/StudentVerify'));
+const QrRegistration = lazyWithRetry(() => import('./pages/QrRegistration'));
+const CompanyFinanceWorkspace = lazyWithRetry(() => import('./features/company-finance/CompanyFinanceRouter'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -134,8 +137,9 @@ const AnimatedRoutes = () => {
       <Route path="/privacy-policy" element={<PageWrapper><PrivacyPolicy /></PageWrapper>} />
       <Route path="/terms-and-conditions" element={<PageWrapper><TermsAndConditions /></PageWrapper>} />
       <Route path="/dashboard" element={<ProtectedRoute><PageWrapper><Dashboard /></PageWrapper></ProtectedRoute>} />
-      <Route path="/admin" element={<PageWrapper><Dashboard forcedMode="admin" /></PageWrapper>} />
-      <Route path="/admin-erp" element={<PageWrapper><Dashboard forcedMode="admin" /></PageWrapper>} />
+      <Route path="/admin" element={<ProtectedRoute requiredRole="admin"><PageWrapper><Dashboard forcedMode="admin" /></PageWrapper></ProtectedRoute>} />
+      <Route path="/admin-erp" element={<ProtectedRoute requiredRole="admin"><PageWrapper><Dashboard forcedMode="admin" /></PageWrapper></ProtectedRoute>} />
+      <Route path="/finance/*" element={<ProtectedRoute requiredRole="finance"><PageWrapper><CompanyFinanceWorkspace /></PageWrapper></ProtectedRoute>} />
       <Route path="/join/:qrId" element={<PageWrapper><QrRegistration /></PageWrapper>} />
       <Route path="/join" element={<PageWrapper><QrRegistration /></PageWrapper>} />
       <Route path="/studentverify" element={<PageWrapper><StudentVerify /></PageWrapper>} />
@@ -145,6 +149,53 @@ const AnimatedRoutes = () => {
       <Route path="/profile" element={<ProtectedRoute><PageWrapper><Profile /></PageWrapper></ProtectedRoute>} />
       <Route path="*" element={<PageWrapper><NotFound /></PageWrapper>} />
     </Routes>
+  );
+};
+
+const AppShell = () => {
+  const location = useLocation();
+  const path = location.pathname;
+  const isIsolatedPortal =
+    path === '/login' ||
+    path === '/dashboard' ||
+    path.startsWith('/admin') ||
+    path.startsWith('/finance') ||
+    path.startsWith('/join') ||
+    path === '/profile';
+
+  return (
+    <>
+      <ScrollToTop />
+      <RouteSeoInjector />
+      {!isIsolatedPortal && (
+        <Suspense fallback={null}>
+          <Navigation />
+        </Suspense>
+      )}
+      {!isIsolatedPortal && <BackToTop />}
+      {!isIsolatedPortal && (
+        <Suspense fallback={null}>
+          <FloatingLetsTalk />
+        </Suspense>
+      )}
+
+      {/* Suspense boundary for page routes */}
+      <Suspense fallback={<LogoLoader size="fullscreen" />}>
+        <AnimatedRoutes />
+        {!isIsolatedPortal && (
+          <>
+            <PreFooterCTA />
+            <Footer />
+          </>
+        )}
+      </Suspense>
+
+      {!isIsolatedPortal && (
+        <Suspense fallback={null}>
+          <CookieBanner />
+        </Suspense>
+      )}
+    </>
   );
 };
 
@@ -158,6 +209,15 @@ const App = () => {
 
     // Automatically prefetch primary pages in idle time for zero-latency clicks
     initIdlePreload();
+
+    // Remove protected finance cache immediately whenever session signs out or switches
+    const clearFinanceCacheOnAuthChange = () => {
+      queryClient.removeQueries({ queryKey: ['finance'] });
+    };
+    window.addEventListener('atideto_auth_change', clearFinanceCacheOnAuthChange);
+    return () => {
+      window.removeEventListener('atideto_auth_change', clearFinanceCacheOnAuthChange);
+    };
   }, []);
 
   return (
@@ -169,20 +229,7 @@ const App = () => {
             <Sonner />
             <ErrorBoundary>
               <BrowserRouter>
-                <ScrollToTop />
-                <RouteSeoInjector />
-                <Navigation />
-                <BackToTop />
-                <FloatingLetsTalk />
-
-                {/* Suspense boundary for page routes */}
-                <Suspense fallback={<LogoLoader size="fullscreen" />}>
-                  <AnimatedRoutes />
-                  <PreFooterCTA />
-                  <Footer />
-                </Suspense>
-
-                <CookieBanner />
+                <AppShell />
               </BrowserRouter>
             </ErrorBoundary>
           </TooltipProvider>

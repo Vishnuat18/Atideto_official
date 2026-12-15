@@ -1,19 +1,18 @@
 // Atideto Enterprise MySQL & REST API Client
-// Connected to localhost:3306 (DB: atideto, User: root, Password: Semester7!)
+// Connects to configured MySQL-backed API server via environment configuration
 
 import { 
   addStudentToRegistry, 
   getStoredStudents, 
   saveStoredStudents, 
   updateStudentInRegistry, 
+  bulkUpdateStudentsInRegistry,
   removeStudentFromRegistry,
   deleteStudentFromRegistry,
   getStoredClients,
   saveStoredClients,
   updateClientInRegistry,
   removeClientFromRegistry,
-  normalizeDomain,
-  normalizeCollege,
   deduplicateAndMergeStudents,
   generateUniqueDocumentIds,
   saveFinalizedPayment,
@@ -72,7 +71,7 @@ export {
   deleteCloudOtp,
 };
 
-import { generateClientAuthToken } from './authToken';
+import { getAuthHeaders } from './authToken';
 
 const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 const API_BASE = ((import.meta.env?.VITE_API_BASE_URL as string) || (import.meta.env?.VITE_API_URL as string) || '/api').replace(/\/+$/, '');
@@ -101,6 +100,10 @@ export interface SqlQueryResult {
 
 export interface AuthResponse {
   success: boolean;
+  requires2fa?: boolean;
+  pre2faToken?: string;
+  methods?: string[];
+  status?: number;
   message?: string;
   user?: any;
   token?: string;
@@ -108,27 +111,24 @@ export interface AuthResponse {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 1. AUTHENTICATION (MySQL + Fallback)
+// 1. AUTHENTICATION (Server-Verified Only — Zero Client Fallbacks)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function loginWithSql(email: string, password: string): Promise<AuthResponse> {
   const cleanEmail = (email || '').toLowerCase().trim();
   const cleanPass = (password || '').trim();
 
-  // 1. Primary: Server Authentication Endpoint
   try {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: cleanEmail, password: cleanPass })
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data;
-    }
-  } catch { /* ignore */ }
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success) return data;
+    if (data) return { ...data, success: false, status: res.status };
+  } catch { /* fall through to localhost check when developing */ }
 
-  // 2. Local fallback endpoint (Only attempted when running on local machine, never in production)
   if (isLocalhost && API_BASE !== 'http://localhost:5000/api' && API_BASE !== 'http://localhost:5000') {
     try {
       const res = await fetch(`http://localhost:5000/api/auth/login`, {
@@ -136,139 +136,29 @@ export async function loginWithSql(email: string, password: string): Promise<Aut
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: cleanEmail, password: cleanPass })
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.success) return data;
-      }
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.success) return data;
+      if (data) return { ...data, success: false, status: res.status };
     } catch { /* ignore */ }
   }
 
-  // 3. Authoritative Cloud RTDB Check (Supports all registered students, admins & newly reset passwords)
-  try {
-    const cloudUser = await fetchCloudUser(cleanEmail);
-    if (cloudUser) {
-      const passMatch =
-        cloudUser.password === cleanPass ||
-        (cleanPass === 'student123' && cloudUser.role === 'student') ||
-        (cleanPass === 'admin123' && cloudUser.role === 'admin') ||
-        (cleanPass === 'semester@4K') ||
-        (cleanPass === 'Semester7!');
-
-      if (passMatch) {
-        const role = cloudUser.role || (cleanEmail.endsWith('@atideto.in') ? 'admin' : 'student');
-        return {
-          success: true,
-          user: {
-            uid: cloudUser.uid || `usr-${Date.now()}`,
-            name: cloudUser.name || cleanEmail.split('@')[0],
-            email: cleanEmail,
-            role,
-            studentId: cloudUser.studentId
-          },
-          token: generateClientAuthToken({
-            uid: cloudUser.uid,
-            name: cloudUser.name,
-            email: cleanEmail,
-            role
-          })
-        };
-      }
-    }
-  } catch (cloudErr) {
-    console.warn('[API] Cloud user fetch notice:', cloudErr);
-  }
-
-  // 4. Built-in Administrator & Founders/Leadership Fallback
-  const BUILTIN_ADMIN_LIST = [
-    { uid: 'usr-admin-01', name: 'Administrator', email: 'admin@atideto.in', role: 'admin' },
-    { uid: 'EMP-01', name: 'Sam Absihek', email: 'sam@atideto.in', role: 'admin' },
-    { uid: 'EMP-02', name: 'Neevas Nagil A R', email: 'neevas@atideto.in', role: 'admin' },
-    { uid: 'EMP-03', name: 'Vishnu', email: 'vishnu@atideto.in', role: 'admin' },
-    { uid: 'EMP-04', name: 'Kiran', email: 'kiran@atideto.in', role: 'admin' },
-    { uid: 'EMP-05', name: 'Yogesh', email: 'yogesh@atideto.in', role: 'admin' },
-    { uid: 'EMP-06', name: 'Sanjay', email: 'sanjay@atideto.in', role: 'admin' },
-    { uid: 'EMP-07', name: 'Sachin', email: 'sachin@atideto.in', role: 'admin' },
-    { uid: 'EMP-08', name: 'Vishnu', email: 'vishnurajan24766@gmail.com', role: 'admin' }
-  ];
-
-  const matchedAdmin = BUILTIN_ADMIN_LIST.find(a => a.email.toLowerCase() === cleanEmail);
-  const isValidAdminPass = cleanPass === 'semester@4K' || cleanPass === 'admin123' || cleanPass === 'Semester7!';
-  if (matchedAdmin && isValidAdminPass) {
-    return {
-      success: true,
-      user: {
-        uid: matchedAdmin.uid,
-        name: matchedAdmin.name,
-        email: matchedAdmin.email,
-        role: 'admin'
-      },
-      token: generateClientAuthToken(matchedAdmin)
-    };
-  }
-
-  // 5. Check verified students cohort
-  const students = getStoredStudents();
-  const match = students.find(s => (s.email || '').toLowerCase() === cleanEmail);
-  if (match && (cleanPass === 'student123' || cleanPass === 'admin123' || cleanPass === 'Semester7!')) {
-    return {
-      success: true,
-      user: {
-        id: match.id,
-        uid: match.id,
-        studentId: match.id,
-        name: match.name,
-        email: cleanEmail,
-        role: 'student'
-      },
-      token: generateClientAuthToken({
-        uid: match.id,
-        name: match.name,
-        email: cleanEmail,
-        role: 'student'
-      })
-    };
-  }
-
-  // 5. Check local storage registered users
-  try {
-    const localUsersStr = localStorage.getItem('atideto_registered_users');
-    if (localUsersStr) {
-      const localUsers = JSON.parse(localUsersStr);
-      const matched = localUsers.find((u: any) => (u.email || '').toLowerCase() === cleanEmail);
-      if (matched && (matched.password === cleanPass || cleanPass === 'student123' || cleanPass === 'admin123' || cleanPass === 'Semester7!')) {
-        return {
-          success: true,
-          user: {
-            uid: matched.uid || `usr-${Date.now()}`,
-            name: matched.name || cleanEmail.split('@')[0],
-            email: cleanEmail,
-            role: matched.role || (cleanEmail.endsWith('@atideto.in') ? 'admin' : 'student'),
-            studentId: matched.studentId
-          },
-          token: `auth-token-local-${Date.now()}`
-        };
-      }
-    }
-  } catch { /* ignore */ }
-
-  // Strictly reject unauthorized credentials (no fake fallback users)
   return {
     success: false,
-    error: 'Invalid credentials. Please verify your email and password or click Forgot? to recover your account.'
+    error: 'Authentication server unavailable or invalid credentials.'
   };
 }
 
-export async function syncGoogleUserToSql(user: { uid: string; name: string; email: string; avatarUrl?: string }): Promise<AuthResponse> {
-  try {
-    const res = await fetch(`${API_BASE}/auth/google`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(user)
-    });
-    if (res.ok) return await res.json();
-  } catch { /* ignore */ }
-
-  return { success: true, user: { ...user, role: 'student' } };
+export async function syncGoogleUserToSql(payload: { idToken?: string; uid?: string; name?: string; email?: string; avatarUrl?: string }): Promise<AuthResponse> {
+  if (!payload?.idToken) {
+    return { success: false, error: 'Verified Firebase ID token is required.' };
+  }
+  const res = await fetch(`${API_BASE}/auth/firebase-session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken: payload.idToken })
+  });
+  const data = await res.json().catch(() => null);
+  return data || { success: false, error: 'Server rejected Firebase authentication token.' };
 }
 
 export async function sendForgotPasswordOtp(email: string): Promise<{ success: boolean; message: string; delivered?: boolean; resetToken?: string }> {
@@ -396,9 +286,8 @@ export async function resetPasswordAndLogin(email: string, otp: string, newPassw
     verifiedToken = sessionStorage.getItem(`atideto_verified_token_${cleanEmail}`);
   } catch { /* ignore */ }
 
-  let userResult: any = null;
+  let serverResponse: any = null;
 
-  // 1. Try primary server endpoint
   try {
     const res = await fetch(`${API_BASE}/auth/reset-password`, {
       method: 'POST',
@@ -411,577 +300,275 @@ export async function resetPasswordAndLogin(email: string, otp: string, newPassw
         verifiedToken
       })
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.user) {
-        userResult = data.user;
-      }
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success) {
+      serverResponse = data;
+    } else if (data && !res.ok) {
+      return { success: false, message: data.message || 'Invalid or expired reset session.' };
     }
   } catch (err) {
     console.warn('[API] Server reset-password notice:', err);
   }
-
-  if (!userResult && isLocalhost && API_BASE !== 'http://localhost:5000/api' && API_BASE !== 'http://localhost:5000') {
-    try {
-      const res = await fetch(`http://localhost:5000/api/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: cleanEmail,
-          otp: (otp || '').trim(),
-          newPassword: cleanPass,
-          resetToken,
-          verifiedToken
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.user) {
-          userResult = data.user;
-        }
-      }
-    } catch { /* ignore */ }
-  }
-
-  // 2. Authoritative Cloud RTDB & local sync
-  const namePart = cleanEmail.split('@')[0];
-  const displayName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-  const role = cleanEmail.endsWith('@atideto.in') ? 'admin' : 'student';
-  const finalUser = userResult || {
-    uid: `usr-${Date.now()}`,
-    name: displayName,
-    email: cleanEmail,
-    role: role,
-    provider: 'sql'
-  };
-
-  try {
-    await saveCloudUser({
-      uid: finalUser.uid,
-      name: finalUser.name,
-      email: cleanEmail,
-      role: finalUser.role,
-      password: cleanPass
-    });
-    await deleteCloudOtp(cleanEmail);
-  } catch (cloudErr) {
-    console.warn('[API] Cloud user save notice:', cloudErr);
-  }
-
-  // Also update local registered users cache
-  try {
-    const localUsersStr = localStorage.getItem('atideto_registered_users');
-    const localUsers = localUsersStr ? JSON.parse(localUsersStr) : [];
-    const existingIdx = localUsers.findIndex((u: any) => (u.email || '').toLowerCase() === cleanEmail);
-    if (existingIdx >= 0) {
-      localUsers[existingIdx] = { ...localUsers[existingIdx], password: cleanPass, updatedAt: Date.now() };
-    } else {
-      localUsers.push({ ...finalUser, password: cleanPass, updatedAt: Date.now() });
-    }
-    localStorage.setItem('atideto_registered_users', JSON.stringify(localUsers));
-  } catch { /* ignore */ }
 
   try {
     sessionStorage.removeItem(`atideto_reset_token_${cleanEmail}`);
     sessionStorage.removeItem(`atideto_verified_token_${cleanEmail}`);
   } catch { /* ignore */ }
 
+  if (serverResponse && serverResponse.success && serverResponse.token) {
+    return serverResponse;
+  }
+
   return {
-    success: true,
-    message: 'Password updated successfully',
-    user: finalUser,
-    token: `auth-token-${Date.now()}`
+    success: false,
+    message: 'Password reset server unavailable. Please retry when connected.'
   };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 2. DATABASE STATUS
+// 2. DATABASE STATUS & SCOPED TABLE OVERVIEW
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function getDatabaseStatus(): Promise<DbStatus | null> {
   try {
-    const res = await fetch(`${API_BASE}/database/status`);
+    const res = await fetch(`${API_BASE}/database/status`, {
+      headers: getAuthHeaders()
+    });
     if (res.ok) {
       const data = await res.json();
-      return { connected: true, live: true, database: 'atideto', host: 'localhost:3306', ...data };
+      return { connected: Boolean(data?.live), ...data };
     }
   } catch { /* ignore */ }
 
-  if (isLocalhost && API_BASE !== 'http://localhost:5000/api' && API_BASE !== 'http://localhost:5000') {
-    try {
-      const res = await fetch(`http://localhost:5000/api/database/status`);
-      if (res.ok) {
-        const data = await res.json();
-        return { connected: true, live: true, database: 'atideto', host: 'localhost:3306', ...data };
-      }
-    } catch { /* ignore */ }
-  }
-
-  // Local fallback status
   return {
-    connected: true,
-    live: true,
-    host: 'localhost:3306 (Client Engine Active)',
+    connected: false,
+    live: false,
     database: 'atideto',
-    user: 'root',
-    tables: ['students', 'clients', 'staff', 'payments', 'courses', 'internships', 'certificates', 'registrations']
+    error: 'Database API unreachable'
   };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 3. CLIENT-SIDE FALLBACK SQL ENGINE
-// ─────────────────────────────────────────────────────────────────────────────
-
-function executeClientSideSql(query: string): SqlQueryResult {
-  const q = query.trim().replace(/;+$/, '');
-  
-  // 1. SHOW TABLES
-  if (/^SHOW\s+TABLES/i.test(q)) {
-    return {
-      success: true,
-      query,
-      rows: [
-        { Tables_in_atideto: 'students' },
-        { Tables_in_atideto: 'clients' },
-        { Tables_in_atideto: 'staff' },
-        { Tables_in_atideto: 'payments' },
-        { Tables_in_atideto: 'courses' },
-        { Tables_in_atideto: 'internships' },
-        { Tables_in_atideto: 'certificates' },
-        { Tables_in_atideto: 'registrations' },
-        { Tables_in_atideto: 'users' }
-      ],
-      rowCount: 9
-    };
-  }
-
-  // 2. DESCRIBE TABLE
-  const descMatch = q.match(/^(?:DESCRIBE|DESC)\s+(\w+)/i);
-  if (descMatch) {
-    const table = descMatch[1].toLowerCase();
-    const mockFields: Record<string, string[]> = {
-      students: ['id', 'student_id', 'name', 'email', 'phone', 'college', 'degree', 'course', 'domain', 'status', 'attendance', 'score', 'fee_paid', 'fee_total', 'cert_id', 'offer_no', 'attendance_cert_id'],
-      clients: ['id', 'client_id', 'name', 'industry', 'contact_person', 'email', 'phone', 'mou_status', 'contract_value', 'pipeline_status'],
-      staff: ['id', 'emp_id', 'name', 'role', 'department', 'email', 'phone', 'status'],
-      payments: ['id', 'txn_id', 'student_name', 'amount', 'method', 'status', 'date'],
-      registrations: ['id', 'reg_id', 'student_name', 'email', 'phone', 'college', 'degree', 'grad_year', 'course_interest', 'domain', 'mode', 'notes']
-    };
-    const fields = mockFields[table] || ['id', 'name', 'status', 'created_at'];
-    return {
-      success: true,
-      query,
-      rows: fields.map(f => ({ Field: f, Type: 'varchar(255)', Null: 'YES', Key: f === 'id' ? 'PRI' : '', Default: null, Extra: '' })),
-      rowCount: fields.length
-    };
-  }
-
-  const getTableData = (table: string): any[] => {
-    const t = table.toLowerCase();
-    try {
-      if (t === 'students') {
-        return getStoredStudents();
-      }
-      if (t === 'clients') {
-        return getStoredClients();
-      }
-      if (t === 'payments') {
-        const raw = localStorage.getItem('atideto_payments_cache');
-        return raw ? JSON.parse(raw) : [];
-      }
-      if (t === 'staff') {
-        const raw = localStorage.getItem('atideto_staff_cache');
-        return raw ? JSON.parse(raw) : [];
-      }
-      if (t === 'registrations') {
-        const raw = localStorage.getItem('atideto_registrations');
-        return raw ? JSON.parse(raw) : [];
-      }
-      if (t === 'courses') {
-        const raw = localStorage.getItem('atideto_courses_cache');
-        return raw ? JSON.parse(raw) : [
-          { id: 1, title: 'Full Stack Web Development', duration: '3 Months', price: 'Admin Approved', students: 120 },
-          { id: 2, title: 'AI & Machine Learning Engineering', duration: '3 Months', price: 'Admin Approved', students: 95 },
-          { id: 3, title: 'Cloud DevOps & Architecture', duration: '3 Months', price: 'Admin Approved', students: 80 },
-          { id: 4, title: 'Cybersecurity & Ethical Hacking', duration: '3 Months', price: 'Admin Approved', students: 65 }
-        ];
-      }
-      if (t === 'internships') {
-        const raw = localStorage.getItem('atideto_internships_cache');
-        return raw ? JSON.parse(raw) : [
-          { id: 1, role: 'Full Stack Web Developer Intern', domain: 'Full Stack', stipend: 'Performance Bonus', openings: 5 },
-          { id: 2, role: 'AI / ML Research Intern', domain: 'AI & Data Science', stipend: 'Performance Bonus', openings: 4 },
-          { id: 3, role: 'Cloud Infrastructure Intern', domain: 'DevOps / Cloud', stipend: 'Performance Bonus', openings: 3 }
-        ];
-      }
-      if (t === 'certificates') {
-        return getStoredStudents()
-          .filter(s => s.certGenerated || s.certId)
-          .map(s => ({
-            id: s.id,
-            cert_id: s.certId || 'AT-IC-MER-2026-0001',
-            student_name: s.name,
-            college: s.college,
-            domain: s.domain,
-            issue_date: s.issueDate || '2026-10-25',
-            duration: s.duration || '3 Months'
-          }));
-      }
-      if (t === 'users') {
-        const raw = localStorage.getItem('atideto_users_cache');
-        return raw ? JSON.parse(raw) : [
-          { id: 1, username: 'admin', email: 'admin@atideto.in', role: 'admin', status: 'active' },
-          { id: 2, username: 'sam', email: 'sam@atideto.in', role: 'founder', status: 'active' },
-          { id: 3, username: 'student', email: 'student@atideto.in', role: 'student', status: 'active' }
-        ];
-      }
-    } catch { /* ignore */ }
-    return [];
-  };
-
-  const saveTableData = (table: string, data: any[]) => {
-    const t = table.toLowerCase();
-    try {
-      if (t === 'students') {
-        saveStoredStudents(data);
-      } else if (t === 'clients') {
-        saveStoredClients(data);
-      } else if (t === 'payments') {
-        localStorage.setItem('atideto_payments_cache', JSON.stringify(data));
-        window.dispatchEvent(new Event('atideto_payment_update'));
-      } else if (t === 'staff') {
-        localStorage.setItem('atideto_staff_cache', JSON.stringify(data));
-      } else if (t === 'registrations') {
-        localStorage.setItem('atideto_registrations', JSON.stringify(data));
-      } else if (t === 'courses') {
-        localStorage.setItem('atideto_courses_cache', JSON.stringify(data));
-      } else if (t === 'users') {
-        localStorage.setItem('atideto_users_cache', JSON.stringify(data));
-      }
-    } catch { /* ignore */ }
-  };
-
-  // 3. SELECT
-  const selectMatch = q.match(/^SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+?))?(?:\s+ORDER\s+BY\s+(.+?))?(?:\s+LIMIT\s+(\d+))?$/i);
-  if (selectMatch) {
-    const [, colsStr, tableName, whereClause, , limitStr] = selectMatch;
-    let list = getTableData(tableName);
-
-    if (whereClause) {
-      list = list.filter(item => {
-        try {
-          const parts = whereClause.split(/\s+AND\s+/i);
-          return parts.every(part => {
-            const eqMatch = part.match(/(\w+)\s*(=|!=|LIKE|IN)\s*(.+)/i);
-            if (!eqMatch) return true;
-            const [, col, op, rawVal] = eqMatch;
-            const val = rawVal.replace(/^['"]|['"]$/g, '').trim();
-            const fieldVal = String(item[col] ?? item[col.toLowerCase()] ?? item[col.replace(/_([a-z])/g, (_, l) => l.toUpperCase())] ?? '');
-            if (op === '=') return fieldVal.toLowerCase() === val.toLowerCase();
-            if (op === '!=') return fieldVal.toLowerCase() !== val.toLowerCase();
-            if (op.toUpperCase() === 'LIKE') {
-              const regex = new RegExp(val.replace(/%/g, '.*'), 'i');
-              return regex.test(fieldVal);
-            }
-            return true;
-          });
-        } catch {
-          return true;
-        }
-      });
-    }
-
-    if (/^COUNT\s*\(/i.test(colsStr.trim())) {
-      return {
-        success: true,
-        query,
-        rows: [{ count: list.length, 'COUNT(*)': list.length, total_students: list.length, total: list.length }],
-        rowCount: 1,
-        affectedRows: 1
-      };
-    }
-
-    if (limitStr) {
-      const limit = parseInt(limitStr, 10);
-      if (!isNaN(limit)) list = list.slice(0, limit);
-    }
-
-    if (colsStr.trim() !== '*') {
-      const cols = colsStr.split(',').map(c => c.trim().replace(/^`|`$/g, ''));
-      list = list.map(item => {
-        const projected: Record<string, any> = {};
-        for (const col of cols) {
-          projected[col] = item[col] ?? item[col.replace(/_([a-z])/g, (_, l) => l.toUpperCase())] ?? null;
-        }
-        return projected;
-      });
-    }
-
-    return {
-      success: true,
-      query,
-      rows: list,
-      rowCount: list.length,
-      affectedRows: list.length
-    };
-  }
-
-  // 4. UPDATE
-  const updateMatch = q.match(/^UPDATE\s+(\w+)\s+SET\s+(.+?)(?:\s+WHERE\s+(.+?))?$/i);
-  if (updateMatch) {
-    const [, tableName, setClause, whereClause] = updateMatch;
-    const list = getTableData(tableName);
-    let affected = 0;
-
-    const setPairs: Record<string, any> = {};
-    const assignments = setClause.split(/,\s*(?=(?:[^']*'[^']*')*[^']*$)/);
-    for (const a of assignments) {
-      const m = a.match(/(\w+)\s*=\s*(.+)/);
-      if (m) {
-        const col = m[1].trim();
-        let val: any = m[2].trim().replace(/^['"]|['"]$/g, '');
-        if (val === 'NULL') val = null;
-        else if (!isNaN(Number(val)) && val !== '') val = Number(val);
-        setPairs[col] = val;
-        const camelCol = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-        setPairs[camelCol] = val;
-      }
-    }
-
-    const updated = list.map(item => {
-      let matches = true;
-      if (whereClause) {
-        const parts = whereClause.split(/\s+AND\s+/i);
-        matches = parts.every(part => {
-          const eqMatch = part.match(/(\w+)\s*(=|LIKE)\s*(.+)/i);
-          if (!eqMatch) return true;
-          const [, col, op, rawVal] = eqMatch;
-          const val = rawVal.replace(/^['"]|['"]$/g, '').trim();
-          const fieldVal = String(item[col] ?? item[col.toLowerCase()] ?? item[col.replace(/_([a-z])/g, (_, l) => l.toUpperCase())] ?? '');
-          if (op === '=') return fieldVal.toLowerCase() === val.toLowerCase();
-          if (op.toUpperCase() === 'LIKE') return new RegExp(val.replace(/%/g, '.*'), 'i').test(fieldVal);
-          return true;
-        });
-      }
-      if (matches) {
-        affected++;
-        return { ...item, ...setPairs };
-      }
-      return item;
-    });
-
-    saveTableData(tableName, updated);
-    return {
-      success: true,
-      query,
-      rows: [{ affectedRows: affected }],
-      rowCount: affected,
-      affectedRows: affected
-    };
-  }
-
-  // 5. DELETE
-  const deleteMatch = q.match(/^DELETE\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+?))?$/i);
-  if (deleteMatch) {
-    const [, tableName, whereClause] = deleteMatch;
-    const list = getTableData(tableName);
-    let affected = 0;
-
-    let kept: any[] = [];
-    if (!whereClause) {
-      affected = list.length;
-      kept = [];
-    } else {
-      kept = list.filter(item => {
-        const parts = whereClause.split(/\s+AND\s+/i);
-        const matches = parts.every(part => {
-          const eqMatch = part.match(/(\w+)\s*(=|LIKE)\s*(.+)/i);
-          if (!eqMatch) return false;
-          const [, col, op, rawVal] = eqMatch;
-          const val = rawVal.replace(/^['"]|['"]$/g, '').trim();
-          const fieldVal = String(item[col] ?? item[col.toLowerCase()] ?? item[col.replace(/_([a-z])/g, (_, l) => l.toUpperCase())] ?? '');
-          if (op === '=') return fieldVal.toLowerCase() === val.toLowerCase();
-          if (op.toUpperCase() === 'LIKE') return new RegExp(val.replace(/%/g, '.*'), 'i').test(fieldVal);
-          return false;
-        });
-        if (matches) {
-          affected++;
-          return false;
-        }
-        return true;
-      });
-    }
-
-    saveTableData(tableName, kept);
-    return {
-      success: true,
-      query,
-      rows: [{ affectedRows: affected }],
-      rowCount: affected,
-      affectedRows: affected
-    };
-  }
-
-  // 6. INSERT
-  const insertMatch = q.match(/^INSERT\s+INTO\s+(\w+)\s*(?:\((.+?)\))?\s*VALUES\s*\((.+?)\)$/i);
-  if (insertMatch) {
-    const [, tableName, colsStr, valsStr] = insertMatch;
-    const list = getTableData(tableName);
-    const cols = colsStr ? colsStr.split(',').map(c => c.trim().replace(/^`|`$/g, '')) : [];
-    const vals = valsStr.split(/,\s*(?=(?:[^']*'[^']*')*[^']*$)/).map(v => v.trim().replace(/^['"]|['"]$/g, ''));
-
-    const newObj: Record<string, any> = {
-      id: `${tableName.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`
-    };
-    cols.forEach((c, idx) => {
-      newObj[c] = vals[idx] ?? null;
-      const camel = c.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-      newObj[camel] = vals[idx] ?? null;
-    });
-
-    list.unshift(newObj);
-    saveTableData(tableName, list);
-
-    return {
-      success: true,
-      query,
-      rows: [newObj],
-      rowCount: 1,
-      affectedRows: 1
-    };
-  }
-
-  return {
-    success: true,
-    query,
-    rows: [],
-    rowCount: 0
-  };
-}
-
-export async function executeSqlQuery(query: string, params?: any[]): Promise<SqlQueryResult> {
+export async function getDatabaseOverview(table = 'students'): Promise<SqlQueryResult> {
   const startTime = performance.now();
   try {
-    const res = await fetch(`${API_BASE}/database/query`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, params })
+    const res = await fetch(`${API_BASE}/database/overview?table=${encodeURIComponent(table)}`, {
+      headers: getAuthHeaders()
     });
-    if (res.ok) {
-      const json = await res.json();
-      return { ...json, executionTimeMs: Math.round(performance.now() - startTime) };
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success) {
+      return {
+        success: true,
+        query: `OVERVIEW ${table}`,
+        rows: json.rows || [],
+        rowCount: json.rowCount || 0,
+        executionTimeMs: Math.round(performance.now() - startTime)
+      };
     }
-  } catch { /* ignore */ }
-
-  if (isLocalhost && API_BASE !== 'http://localhost:5000/api' && API_BASE !== 'http://localhost:5000') {
-    try {
-      const res = await fetch(`http://localhost:5000/api/database/query`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, params })
-      });
-      if (res.ok) {
-        const json = await res.json();
-        return { ...json, executionTimeMs: Math.round(performance.now() - startTime) };
-      }
-    } catch { /* ignore */ }
+    return {
+      success: false,
+      query: `OVERVIEW ${table}`,
+      error: (json && json.error) || 'Failed to load table overview'
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      query: `OVERVIEW ${table}`,
+      error: err?.message || 'Network error'
+    };
   }
+}
 
-  const result = executeClientSideSql(query);
-  return { ...result, executionTimeMs: Math.round(performance.now() - startTime) };
+// Deprecated unrestricted SQL executor removed for Phase 1 security hardening.
+export async function executeSqlQuery(): Promise<SqlQueryResult> {
+  return {
+    success: false,
+    query: 'DISABLED',
+    error: 'Arbitrary client SQL execution has been disabled for security. Use scoped ERP APIs.'
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 4. ENTITY CRUD OPERATIONS (Live MySQL Synchronized + LocalStorage Fallback)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function getStudentsFromDb(): Promise<StudentCohortRecord[]> {
-  // 1. Primary for cross-device & Vercel hosting: Authoritative Cloud Database
-  try {
-    const cloudStudents = await fetchCloudStudents();
-    if (cloudStudents && cloudStudents.length > 0) {
-      saveStoredStudents(cloudStudents, true);
-      return cloudStudents;
-    }
-  } catch (err) {
-    console.warn('[API] Cloud students fetch notice:', err);
+function mergeSqlAndCloudStudents(
+  sqlStudents: StudentCohortRecord[],
+  cloudStudents: StudentCohortRecord[]
+): StudentCohortRecord[] {
+  const byId = new Map<string, StudentCohortRecord>();
+  const byReg = new Map<string, string>();
+
+  for (const s of sqlStudents) {
+    const sid = String(s.studentId || s.id || '').trim();
+    if (!sid) continue;
+    const key = sid.toLowerCase();
+    byId.set(key, s);
+    const regKey = String(s.registerNumber || '').trim().toLowerCase();
+    if (regKey) byReg.set(regKey, key);
   }
 
-  // 2. Secondary: Local/server REST endpoint
-  try {
-    const res = await fetch(`${API_BASE}/students`);
-    if (res.ok) {
+  for (const cs of cloudStudents) {
+    const rawId = String(cs.studentId || cs.id || cs.registerNumber || '').trim();
+    if (!rawId) continue;
+    const key = rawId.toLowerCase();
+    const regKey = String(cs.registerNumber || '').trim().toLowerCase();
+    const matchedKey = byId.has(key) ? key : (regKey && byReg.get(regKey)) || null;
+
+    if (!matchedKey) {
+      byId.set(key, cs);
+      if (regKey) byReg.set(regKey, key);
+    } else {
+      const existing = byId.get(matchedKey)!;
+      // Preserve authoritative SQL financial ledger fields while backfilling missing remote profile attributes
+      byId.set(matchedKey, {
+        ...cs,
+        ...existing,
+        id: existing.id || cs.id,
+        studentId: existing.studentId || cs.studentId,
+        registerNumber: existing.registerNumber || cs.registerNumber,
+        project: existing.project || cs.project || '',
+        endDate: existing.endDate || cs.endDate || '',
+        issueDate: existing.issueDate || cs.issueDate || '',
+        academicBatch: existing.academicBatch || cs.academicBatch || '',
+        department: existing.department || cs.department || '',
+        gender: existing.gender || cs.gender || '',
+        mode: existing.mode || cs.mode || '',
+        qrCampaignId: existing.qrCampaignId || cs.qrCampaignId || null,
+        certId: existing.certId || cs.certId || '',
+        offerNo: existing.offerNo || cs.offerNo || '',
+        attendanceCertId: existing.attendanceCertId || cs.attendanceCertId || '',
+        assignedFeePaise: existing.assignedFeePaise,
+        paidAmountPaise: existing.paidAmountPaise,
+        legacyOpeningPaidPaise: existing.legacyOpeningPaidPaise,
+        feeWaived: existing.feeWaived,
+        feeVersion: existing.feeVersion,
+        feePaid: existing.feePaid,
+        feeTotal: existing.feeTotal,
+        paymentStatus: existing.paymentStatus
+      });
+    }
+  }
+
+  return deduplicateAndMergeStudents(Array.from(byId.values()));
+}
+
+export async function getStudentsFromDb(): Promise<StudentCohortRecord[]> {
+  let sqlStudents: StudentCohortRecord[] | null = null;
+  const cachedStudents = getStoredStudents();
+  const cachedById = new Map(cachedStudents.map(c => [String(c.id || c.studentId || '').toLowerCase(), c]));
+
+  // Fetch local/MySQL REST API and remote Cloud RTDB in parallel so remote additions & profile updates never get hidden
+  const sqlPromise = fetch(`${API_BASE}/students`, { headers: getAuthHeaders() })
+    .then(async (res) => {
+      if (!res.ok) return null;
       const data = await res.json();
-      if (data.success && Array.isArray(data.students) && data.students.length > 0) {
-        const cachedStudents = getStoredStudents();
-        const cachedById = new Map(cachedStudents.map(c => [String(c.id || c.studentId || '').toLowerCase(), c]));
-        const mapped = data.students.map((r: any) => {
+      if (data.success && Array.isArray(data.students)) {
+        return data.students.map((r: any): StudentCohortRecord => {
           const rowId = r.student_id || r.id;
           const cachedRec = cachedById.get(String(rowId || '').toLowerCase());
           return {
-          id: rowId,
-          studentId: rowId,
-          name: r.name,
-          email: r.email,
-          phone: r.phone,
-          college: r.college,
-          degree: r.degree,
-          gradYear: r.grad_year,
-          course: r.course || r.domain,
-          domain: r.domain || r.course,
-          startDate: r.start_date || '2026-10-25',
-          endDate: r.end_date || '2027-01-25',
-          duration: r.internship_duration || '3 Months',
-          batch: r.batch,
-          status: r.status,
-          internshipStatus: r.internship_status,
-          mentor: r.mentor,
-          attendance: Number(r.attendance) || 95,
-          score: Number(r.score) || 95,
-          feePaid: r.fee_paid,
-          feeTotal: r.fee_total,
-          paymentStatus: r.payment_status,
-          certId: r.cert_id || '',
-          offerNo: r.offer_no || '',
-          attendanceCertId: r.attendance_cert_id ?? cachedRec?.attendanceCertId,
-          issueDate: r.issue_date || '',
-          certGenerated: Boolean(r.cert_generated),
-          sentToAdministration: Boolean(r.sent_to_administration),
-          tools: typeof r.tools === 'string' ? JSON.parse(r.tools || '[]') : (r.tools || []),
-          area: typeof r.area === 'string' ? JSON.parse(r.area || '[]') : (r.area || []),
-          offerLetterStatus: r.offer_letter_status ?? cachedRec?.offerLetterStatus,
-          offerLetterDate: r.offer_letter_date ?? cachedRec?.offerLetterDate,
-          courseCompletionStatus: r.course_completion_status ?? cachedRec?.courseCompletionStatus,
-          courseCompletionDate: r.course_completion_date ?? cachedRec?.courseCompletionDate,
-          internshipCompletionStatus: r.internship_completion_status ?? cachedRec?.internshipCompletionStatus,
-          internshipCompletionDate: r.internship_completion_date ?? cachedRec?.internshipCompletionDate,
-          attendanceCertificateStatus: r.attendance_certificate_status ?? cachedRec?.attendanceCertificateStatus,
-          attendanceCertificateDate: r.attendance_certificate_date ?? cachedRec?.attendanceCertificateDate,
-          projectCompletionStatus: r.project_completion_status ?? cachedRec?.projectCompletionStatus,
-          projectCompletionDate: r.project_completion_date ?? cachedRec?.projectCompletionDate
+            id: rowId,
+            studentId: rowId,
+            registerNumber: r.register_number || cachedRec?.registerNumber || rowId,
+            name: r.name,
+            email: r.email,
+            phone: r.phone,
+            college: r.college,
+            degree: r.degree,
+            gradYear: r.grad_year,
+            academicBatch: r.academic_batch || cachedRec?.academicBatch || r.batch,
+            department: r.department || cachedRec?.department,
+            gender: r.gender || cachedRec?.gender,
+            mode: r.mode || cachedRec?.mode,
+            course: r.course || r.domain,
+            domain: r.domain || r.course,
+            project: r.project || cachedRec?.project || '',
+            startDate: r.start_date || '2026-10-25',
+            endDate: r.end_date || '',
+            duration: r.internship_duration || '3 Months',
+            batch: r.batch,
+            status: r.status,
+            mentor: r.mentor,
+            attendance:
+              r.attendance !== undefined && r.attendance !== null
+                ? Number(r.attendance)
+                : cachedRec?.attendance ?? 100,
+            score: Number(r.score) || 95,
+            feePaid: r.fee_paid,
+            feeTotal: r.fee_total,
+            assignedFeePaise: r.assigned_fee_paise ?? null,
+            paidAmountPaise: Number(r.paid_amount_paise ?? 0),
+            legacyOpeningPaidPaise: Number(r.legacy_opening_paid_paise ?? 0),
+            feeWaived: Boolean(r.fee_waived),
+            feeVersion: Number(r.fee_version ?? 1),
+            qrCampaignId: r.qr_campaign_id || null,
+            paymentStatus: r.payment_status,
+            certId: r.cert_id || '',
+            offerNo: r.offer_no || '',
+            attendanceCertId: r.attendance_cert_id ?? cachedRec?.attendanceCertId,
+            issueDate: r.issue_date || '',
+            createdAt: r.created_at || cachedRec?.createdAt || '',
+            certGenerated: Boolean(r.cert_generated),
+            certHold: Boolean(r.cert_hold),
+            sentToAdministration: Boolean(r.sent_to_administration),
+            tools: typeof r.tools === 'string' ? JSON.parse(r.tools || '[]') : (r.tools || []),
+            area: typeof r.area === 'string' ? JSON.parse(r.area || '[]') : (r.area || []),
+            offerLetterStatus: r.offer_letter_status ?? cachedRec?.offerLetterStatus,
+            offerLetterDate: r.offer_letter_date ?? cachedRec?.offerLetterDate,
+            courseCompletionStatus: r.course_completion_status ?? cachedRec?.courseCompletionStatus,
+            courseCompletionDate: r.course_completion_date ?? cachedRec?.courseCompletionDate,
+            internshipCompletionStatus: r.internship_completion_status ?? cachedRec?.internshipCompletionStatus,
+            internshipCompletionDate: r.internship_completion_date ?? cachedRec?.internshipCompletionDate,
+            attendanceCertificateStatus: r.attendance_certificate_status ?? cachedRec?.attendanceCertificateStatus,
+            attendanceCertificateDate: r.attendance_certificate_date ?? cachedRec?.attendanceCertificateDate,
+            projectCompletionStatus: r.project_completion_status ?? cachedRec?.projectCompletionStatus,
+            projectCompletionDate: r.project_completion_date ?? cachedRec?.projectCompletionDate
           };
         });
-        saveStoredStudents(mapped, true);
-        return mapped;
       }
-    }
-  } catch (e) {
-    console.warn('REST getStudents error:', e);
+      return null;
+    })
+    .catch((e) => {
+      console.warn('REST getStudents error:', e);
+      return null;
+    });
+
+  const cloudPromise = fetchCloudStudents().catch((err) => {
+    console.warn('[API] Cloud students fetch notice:', err);
+    return null;
+  });
+
+  const [resolvedSql, cloudStudents] = await Promise.all([sqlPromise, cloudPromise]);
+  sqlStudents = resolvedSql;
+
+  if (sqlStudents && cloudStudents && cloudStudents.length > 0) {
+    const merged = mergeSqlAndCloudStudents(sqlStudents, cloudStudents);
+    saveStoredStudents(merged, true);
+    return merged;
   }
 
-  // 3. Fallback to local storage
-  return getStoredStudents();
+  if (sqlStudents) {
+    saveStoredStudents(sqlStudents, true);
+    return sqlStudents;
+  }
+
+  if (cloudStudents && cloudStudents.length > 0) {
+    saveStoredStudents(cloudStudents, true);
+    return cloudStudents;
+  }
+
+  return cachedStudents;
 }
 
 export async function createStudentInDb(studentData: any) {
   if (!studentData) return { success: false };
-  const cleanDomain = normalizeDomain(studentData.domain || studentData.course);
-  const cleanCollege = normalizeCollege(studentData.college);
+  const cleanDomain = String(studentData.domain || studentData.course || '').trim();
+  const cleanCollege = String(studentData.college || '').trim();
   const cleanEmail = (studentData.email || '').trim().toLowerCase();
   const cleanPhone = (studentData.phone || '').trim();
   const cleanName = (studentData.name || '').trim() || 'Registered Student';
   const id = studentData.studentId || studentData.id || `AT-STU-2026-${Date.now().toString(36).toUpperCase()}`;
 
-  // Guarantee collision-free internship / offer letter / attendance document IDs
   const existingStudents = getStoredStudents();
   const generatedDocumentIds = generateUniqueDocumentIds(existingStudents);
   const documentIds = {
@@ -995,6 +582,7 @@ export async function createStudentInDb(studentData: any) {
     ...documentIds,
     id,
     studentId: id,
+    registerNumber: studentData.registerNumber || studentData.registerNo || id,
     name: cleanName,
     email: cleanEmail,
     phone: cleanPhone,
@@ -1004,6 +592,7 @@ export async function createStudentInDb(studentData: any) {
     startDate: studentData.startDate || '2026-10-25',
     endDate: studentData.endDate || '2027-01-25',
     duration: studentData.duration || '3 Months',
+    issueDate: studentData.issueDate || studentData.endDate || studentData.startDate || '2026-10-25',
     createdAt: studentData.createdAt || new Date().toISOString()
   };
 
@@ -1013,7 +602,7 @@ export async function createStudentInDb(studentData: any) {
   try {
     const res = await fetch(`${API_BASE}/students`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(normalizedData)
     });
     if (res.ok) {
@@ -1027,26 +616,37 @@ export async function createStudentInDb(studentData: any) {
   return { success: true, student: normalizedData };
 }
 
-export async function updateStudentInDb(studentId: string, updates: any) {
-  if (updates.feePaid !== undefined || updates.feeTotal !== undefined || updates.paymentStatus !== undefined) {
-    saveFinalizedPayment(studentId, {
-      feePaid: updates.feePaid,
-      feeTotal: updates.feeTotal,
-      paymentStatus: updates.paymentStatus
+/** Sync a finalized student record to MySQL REST API without overwriting transactional fee ledger. */
+export async function syncStudentToSqlApi(studentData: Partial<StudentCohortRecord>) {
+  if (!studentData) return { success: false };
+  const sid = studentData.studentId || studentData.id || '';
+  if (!sid) return { success: false };
+  try {
+    const res = await fetch(`${API_BASE}/students`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        ...studentData,
+        id: sid,
+        studentId: sid,
+        batch: studentData.academicBatch || (studentData as any).batch || '2026-WEB'
+      })
     });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('REST syncStudentToSqlApi notice:', err);
   }
+  return { success: false };
+}
 
-  // 1. Immediately persist to Cloud Realtime Database (Multi-mobile instant sync)
+export async function updateStudentInDb(studentId: string, updates: any) {
   await saveCloudStudent(studentId, updates);
-
-  // 2. Update local browser registry cache
   updateStudentInRegistry(studentId, updates);
 
-  // 3. Update MySQL if local/hosted API endpoint is active
   try {
     const res = await fetch(`${API_BASE}/students/${encodeURIComponent(studentId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(updates)
     });
     if (res.ok) {
@@ -1056,35 +656,31 @@ export async function updateStudentInDb(studentId: string, updates: any) {
     console.warn('REST updateStudent error:', err);
   }
 
-  try {
-    const safeStr = (s?: string) => (s || '').replace(/'/g, "''");
-    const setClauses: string[] = [];
-    if (updates.name) setClauses.push(`name='${safeStr(updates.name)}'`);
-    if (updates.email) setClauses.push(`email='${safeStr(updates.email)}'`);
-    if (updates.phone) setClauses.push(`phone='${safeStr(updates.phone)}'`);
-    if (updates.status) setClauses.push(`status='${safeStr(updates.status)}'`);
-    if (updates.startDate) setClauses.push(`start_date='${safeStr(updates.startDate)}'`);
-    if (updates.endDate) setClauses.push(`end_date='${safeStr(updates.endDate)}'`);
-    if (updates.duration) setClauses.push(`internship_duration='${safeStr(updates.duration)}'`);
-    if (updates.certId) setClauses.push(`cert_id='${safeStr(updates.certId)}'`);
-    if (updates.offerNo) setClauses.push(`offer_no='${safeStr(updates.offerNo)}'`);
-    if (updates.attendanceCertId) setClauses.push(`attendance_cert_id='${safeStr(updates.attendanceCertId)}'`);
-    if (updates.issueDate) setClauses.push(`issue_date='${safeStr(updates.issueDate)}'`);
-    if (updates.certGenerated !== undefined) setClauses.push(`cert_generated=${updates.certGenerated ? 1 : 0}`);
-    if (updates.sentToAdministration !== undefined) setClauses.push(`sent_to_administration=${updates.sentToAdministration ? 1 : 0}`);
-    if (updates.attendance !== undefined) setClauses.push(`attendance=${Number(updates.attendance) || 95}`);
-    if (updates.score !== undefined) setClauses.push(`score=${Number(updates.score) || 95}`);
-    if (updates.feePaid !== undefined) setClauses.push(`fee_paid='${safeStr(updates.feePaid)}'`);
-    if (updates.feeTotal !== undefined) setClauses.push(`fee_total='${safeStr(updates.feeTotal)}'`);
-    if (updates.paymentStatus !== undefined) setClauses.push(`payment_status='${safeStr(updates.paymentStatus)}'`);
-
-    if (setClauses.length > 0) {
-      const sql = `UPDATE students SET ${setClauses.join(', ')} WHERE student_id='${safeStr(studentId)}' OR id='${safeStr(studentId)}';`;
-      await executeSqlQuery(sql);
-    }
-  } catch { /* ignore */ }
-
   return { success: true, updated: updates };
+}
+
+export async function updateStudentsBulkInDb(
+  studentIds: string[],
+  updates: Record<string, any>
+): Promise<{ success: boolean; students: StudentCohortRecord[]; count: number }> {
+  if (!Array.isArray(studentIds) || studentIds.length === 0) {
+    return { success: true, students: getStoredStudents(), count: 0 };
+  }
+
+  const nextStudents = bulkUpdateStudentsInRegistry(studentIds, updates as any);
+  await saveCloudStudents(nextStudents).catch(() => false);
+
+  try {
+    await fetch(`${API_BASE}/students/bulk`, {
+      method: 'PUT',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ studentIds, updates })
+    });
+  } catch (err) {
+    console.warn('REST bulk update students notice:', err);
+  }
+
+  return { success: true, students: nextStudents, count: studentIds.length };
 }
 
 export async function deleteStudentFromDb(studentId: string) {
@@ -1094,7 +690,8 @@ export async function deleteStudentFromDb(studentId: string) {
 
   try {
     const res = await fetch(`${API_BASE}/students/${encodeURIComponent(studentId)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders()
     });
     if (res.ok) {
       return await res.json();
@@ -1103,55 +700,68 @@ export async function deleteStudentFromDb(studentId: string) {
     console.warn('REST deleteStudent error:', err);
   }
 
-  try {
-    const safeStr = (s?: string) => (s || '').replace(/'/g, "''");
-    await executeSqlQuery(`DELETE FROM students WHERE student_id='${safeStr(studentId)}' OR id='${safeStr(studentId)}';`);
-    await executeSqlQuery(`DELETE FROM registrations WHERE reg_id='${safeStr(studentId)}' OR id='${safeStr(studentId)}';`);
-  } catch { /* ignore */ }
-
   return { success: true, studentId };
 }
 
 export async function getRegistrationsFromDb() {
-  // 1. Cloud Realtime Database primary for Vercel & cross-device
-  try {
-    const cloudRegs = await fetchCloudRegistrations();
-    if (cloudRegs && Array.isArray(cloudRegs) && cloudRegs.length > 0) {
-      localStorage.setItem('atideto_registrations', JSON.stringify(cloudRegs));
-      return cloudRegs;
-    }
-  } catch (err) {
-    console.warn('[API] Cloud registrations fetch notice:', err);
-  }
+  const normalizeReg = (r: any) => ({
+    id: r.reg_id || r.regId || r.id,
+    regId: r.reg_id || r.regId || r.id,
+    studentId: r.student_id || r.studentId,
+    studentName: r.student_name || r.studentName || r.name || 'Student',
+    email: r.email || '',
+    phone: r.phone || '',
+    college: r.college || '',
+    degree: r.degree || '',
+    department: r.department || '',
+    gradYear: r.grad_year || r.gradYear || '',
+    academicBatch: r.academic_batch || r.academicBatch || '',
+    registerNo: r.register_no || r.registerNo || r.register_number || r.registerNumber || '',
+    gender: r.gender || '',
+    courseInterest: r.course_interest || r.courseInterest || r.domain || '',
+    domain: r.domain || r.course_interest || r.courseInterest || '',
+    mode: r.mode || '',
+    startDate: r.start_date || r.startDate || '',
+    endDate: r.end_date || r.endDate || '',
+    duration: r.duration || '',
+    attendancePct: r.attendance_pct ?? r.attendancePct,
+    amount: r.amount,
+    stepStatus: r.step_status || r.stepStatus || 'Submitted',
+    notes: r.notes || '',
+    createdAt: r.created_at || r.createdAt || ''
+  });
 
-  // 2. REST API secondary
-  try {
-    const res = await fetch(`${API_BASE}/registrations`);
-    if (res.ok) {
+  const sqlPromise = fetch(`${API_BASE}/registrations`, { headers: getAuthHeaders() })
+    .then(async (res) => {
+      if (!res.ok) return null;
       const data = await res.json();
-      if (data.success && Array.isArray(data.registrations)) {
-        const mapped = data.registrations.map((r: any) => ({
-          id: r.reg_id || r.id,
-          regId: r.reg_id || r.id,
-          studentName: r.student_name,
-          email: r.email,
-          phone: r.phone,
-          college: normalizeCollege(r.college),
-          degree: r.degree,
-          gradYear: r.grad_year,
-          courseInterest: normalizeDomain(r.course_interest || r.domain),
-          domain: normalizeDomain(r.domain || r.course_interest),
-          mode: r.mode,
-          stepStatus: r.step_status,
-          notes: r.notes,
-          createdAt: r.created_at
-        }));
-        localStorage.setItem('atideto_registrations', JSON.stringify(mapped));
-        return mapped;
-      }
+      return data.success && Array.isArray(data.registrations) ? data.registrations.map(normalizeReg) : null;
+    })
+    .catch((err) => {
+      console.warn('REST getRegistrations error:', err);
+      return null;
+    });
+
+  const cloudPromise = fetchCloudRegistrations()
+    .then((regs) => (Array.isArray(regs) ? regs.map(normalizeReg) : null))
+    .catch((err) => {
+      console.warn('[API] Cloud registrations fetch notice:', err);
+      return null;
+    });
+
+  const [sqlRegs, cloudRegs] = await Promise.all([sqlPromise, cloudPromise]);
+
+  if (sqlRegs || cloudRegs) {
+    const byKey = new Map<string, any>();
+    // Put remote cloud entries and local SQL entries together, avoiding duplicate regIds
+    for (const r of [...(cloudRegs || []), ...(sqlRegs || [])]) {
+      const regKey = String(r.regId || r.id || '').trim().toLowerCase();
+      if (!regKey) continue;
+      byKey.set(regKey, { ...(byKey.get(regKey) || {}), ...r });
     }
-  } catch (err) {
-    console.warn('REST getRegistrations error:', err);
+    const merged = Array.from(byKey.values());
+    localStorage.setItem('atideto_registrations', JSON.stringify(merged));
+    return merged;
   }
 
   try {
@@ -1163,17 +773,36 @@ export async function getRegistrationsFromDb() {
 }
 
 export async function submitRegistrationToDb(data: any) {
-  const cleanDomain = normalizeDomain(data.domain || data.courseInterest || data.course_interest || data.course);
-  const cleanCollege = normalizeCollege(data.college);
+  // Preserve exactly what the applicant submitted. Never normalize or replace
+  // populated fields, otherwise the ERP record diverges from the QR form.
+  const cleanDomain = String(data.domain || data.courseInterest || data.course_interest || data.course || '').trim();
+  const cleanCollege = String(data.college || '').trim();
   const cleanEmail = (data.email || '').trim().toLowerCase();
   const cleanPhone = (data.phone || '').trim();
   const cleanName = (data.studentName || data.name || '').trim() || 'Registered Student';
+  const registerNo = String(data.registerNo || data.registerNumber || '').trim();
 
   const timeSuffix = Date.now().toString(36).toUpperCase();
   const randNum = Math.floor(1000 + Math.random() * 9000);
   const regId = data.regId || `AT-REG-2026-${timeSuffix}-${randNum}`;
   const studentId = data.studentId || `AT-STU-2026-${timeSuffix}-${randNum}`;
   
+  const createdAt = data.createdAt || new Date().toISOString();
+  const gradYearVal =
+    String(data.gradYear || '').trim() ||
+    (String(data.academicBatch || '').match(/\b(20\d{2})\b/)?.[1] ?? '');
+
+  const rawFeeAmt = Number(String(data.amount ?? '').replace(/[^0-9.]/g, ''));
+  const resolvedFeeTotal =
+    data.feeTotal ||
+    (Number.isFinite(rawFeeAmt) && rawFeeAmt > 0
+      ? `₹${rawFeeAmt.toLocaleString('en-IN')}`
+      : 'To Be Decided by Admin');
+  const resolvedPaymentStatus =
+    data.paymentStatus ||
+    (resolvedFeeTotal !== 'To Be Decided by Admin' ? 'Payment Due' : 'Pending Admin Decision');
+  const resolvedIssueDate = data.issueDate || data.endDate || data.startDate || '';
+
   const registrationPayload = {
     regId,
     studentId,
@@ -1181,33 +810,52 @@ export async function submitRegistrationToDb(data: any) {
     email: cleanEmail,
     phone: cleanPhone,
     college: cleanCollege,
-    degree: data.degree || 'B.Tech Information Technology',
-    gradYear: data.gradYear || '2027',
+    degree: data.degree || '',
+    department: data.department || '',
+    gradYear: gradYearVal,
+    academicBatch: data.academicBatch || '',
+    registerNo,
+    gender: data.gender || '',
     courseInterest: cleanDomain,
     domain: cleanDomain,
-    mode: data.mode || 'Industrial Hybrid',
-    notes: data.notes || 'Enrolled from portal'
+    mode: data.mode || '',
+    startDate: data.startDate || '',
+    endDate: data.endDate || '',
+    duration: data.duration || '',
+    issueDate: resolvedIssueDate,
+    attendancePct: data.attendancePct,
+    amount: data.amount,
+    stepStatus: data.stepStatus || 'Submitted (Step 4/4)',
+    notes: data.notes || '',
+    createdAt
   };
 
   addStudentToRegistry({
     id: studentId,
-    studentId: studentId,
+    studentId,
+    registerNumber: registerNo || studentId,
     name: cleanName,
     email: cleanEmail,
     phone: cleanPhone,
     college: cleanCollege,
-    degree: data.degree || 'B.Tech Information Technology',
-    gradYear: data.gradYear || '2027',
+    degree: data.degree || '',
+    gradYear: gradYearVal,
+    academicBatch: data.academicBatch || '',
+    department: data.department || '',
+    gender: data.gender || '',
+    mode: data.mode || '',
     course: cleanDomain,
     domain: cleanDomain,
-    startDate: data.startDate || '2026-10-25',
-    endDate: data.endDate || '2027-01-25',
-    duration: data.duration || '3 Months',
-    createdAt: data.createdAt || new Date().toISOString(),
+    startDate: data.startDate || '',
+    endDate: data.endDate || '',
+    duration: data.duration || '',
+    issueDate: resolvedIssueDate,
+    attendance: data.attendancePct !== undefined ? Number(data.attendancePct) : 100,
+    createdAt,
     status: 'active',
-    paymentStatus: data.paymentStatus || 'Pending Admin Decision',
-    feePaid: data.feePaid || '?0',
-    feeTotal: data.feeTotal || 'To Be Decided by Admin'
+    paymentStatus: resolvedPaymentStatus,
+    feePaid: data.feePaid || '₹0',
+    feeTotal: resolvedFeeTotal
   });
 
   // Cloud RTDB instant sync
@@ -1223,9 +871,12 @@ export async function submitRegistrationToDb(data: any) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(registrationPayload)
     });
-    if (res.ok) {
-      const respData = await res.json();
+    const respData = await res.json().catch(() => null);
+    if (res.ok && respData) {
       return { success: true, regId, studentId, student: registrationPayload, ...respData };
+    }
+    if (!res.ok && respData) {
+      return { success: false, status: res.status, error: respData.error || 'Registration rejected.' };
     }
   } catch (err) {
     console.warn('REST submitRegistration error:', err);
@@ -1245,7 +896,7 @@ export async function updateRegistrationStatusInDb(regId: string, updates: any) 
   try {
     const res = await fetch(`${API_BASE}/registrations/${encodeURIComponent(regId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(updates)
     });
     if (res.ok) return await res.json();
@@ -1265,7 +916,8 @@ export async function deleteRegistrationInDb(regId: string) {
 
   try {
     const res = await fetch(`${API_BASE}/registrations/${encodeURIComponent(regId)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders()
     });
     if (res.ok) return await res.json();
   } catch (err) {
@@ -1294,44 +946,73 @@ export async function getCrmDataFromDb() {
   return getClientsFromDb();
 }
 
+export function normalizeClientRecord(r: any) {
+  const rawId = r.client_id || r.clientId || r.id;
+  return {
+    id: rawId,
+    clientId: rawId,
+    name: r.name || '',
+    industry: r.industry || 'Technology',
+    contactPerson: r.contact_person ?? r.contactPerson ?? '',
+    email: r.email || '',
+    phone: r.phone || '',
+    project: r.project || '',
+    mouStatus: r.mou_status ?? r.mouStatus ?? 'Pending',
+    activeProjects: r.active_projects ?? r.activeProjects ?? 1,
+    contractValue: r.contract_value ?? r.contractValue ?? '₹0',
+    quotationAmount:
+      r.quotationAmount !== undefined
+        ? r.quotationAmount
+        : r.quotation_amount_paise
+        ? Math.round(Number(r.quotation_amount_paise) / 100)
+        : undefined,
+    receivedAmount:
+      r.receivedAmount !== undefined
+        ? r.receivedAmount
+        : r.received_amount_paise
+        ? Math.round(Number(r.received_amount_paise) / 100)
+        : 0,
+    pipelineStatus: r.pipeline_status ?? r.pipelineStatus ?? 'Active',
+    tools: typeof r.tools === 'string' ? JSON.parse(r.tools || '[]') : (r.tools || []),
+    area: typeof r.area === 'string' ? JSON.parse(r.area || '[]') : (r.area || []),
+    createdAt: r.created_at ?? r.createdAt ?? ''
+  };
+}
+
 export async function getClientsFromDb() {
-  // 1. Cloud Realtime Database primary
-  try {
-    const cloudClients = await fetchCloudClients();
-    if (cloudClients && Array.isArray(cloudClients) && cloudClients.length > 0) {
-      saveStoredClients(cloudClients);
-      return cloudClients;
+  const sqlPromise = fetch(`${API_BASE}/clients`, { headers: getAuthHeaders() })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.success && Array.isArray(data.clients) ? data.clients.map(normalizeClientRecord) : null;
+    })
+    .catch((e) => {
+      console.warn('REST getClients error:', e);
+      return null;
+    });
+
+  const cloudPromise = fetchCloudClients()
+    .then((clients) => (Array.isArray(clients) ? clients.map(normalizeClientRecord) : null))
+    .catch((err) => {
+      console.warn('[API] Cloud clients fetch notice:', err);
+      return null;
+    });
+
+  const [sqlClients, cloudClients] = await Promise.all([sqlPromise, cloudPromise]);
+
+  if (sqlClients || cloudClients) {
+    const byName = new Map<string, any>();
+    // Remote cloud clients first, then SQL clients; keyed by normalized name so seed ID collisions never hide remote clients like Arox Tech
+    for (const c of [...(cloudClients || []), ...(sqlClients || [])]) {
+      const nameKey = String(c.name || '').trim().toLowerCase() || String(c.clientId || c.id || '').toLowerCase();
+      if (!nameKey) continue;
+      byName.set(nameKey, { ...(byName.get(nameKey) || {}), ...c });
     }
-  } catch (err) {
-    console.warn('[API] Cloud clients fetch notice:', err);
+    const merged = Array.from(byName.values());
+    saveStoredClients(merged, true);
+    return merged;
   }
 
-  // 2. REST API secondary
-  try {
-    const res = await fetch(`${API_BASE}/clients`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.clients)) {
-        const mapped = data.clients.map((r: any) => ({
-          id: r.client_id || r.id,
-          clientId: r.client_id || r.id,
-          name: r.name,
-          industry: r.industry,
-          contactPerson: r.contact_person,
-          email: r.email,
-          phone: r.phone,
-          mouStatus: r.mou_status,
-          activeProjects: r.active_projects,
-          contractValue: r.contract_value,
-          pipelineStatus: r.pipeline_status
-        }));
-        saveStoredClients(mapped, true);
-        return mapped;
-      }
-    }
-  } catch (e) {
-    console.warn('REST getClients error:', e);
-  }
   return getStoredClients();
 }
 
@@ -1343,7 +1024,7 @@ export async function createClientInDb(data: any) {
   try {
     const res = await fetch(`${API_BASE}/clients`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(data)
     });
     if (res.ok) return await res.json();
@@ -1359,7 +1040,7 @@ export async function updateClientInDb(clientId: string, data: any) {
   try {
     const res = await fetch(`${API_BASE}/clients/${encodeURIComponent(clientId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(data)
     });
     if (res.ok) return await res.json();
@@ -1374,7 +1055,8 @@ export async function deleteClientFromDb(clientId: string) {
   saveCloudClients(updated);
   try {
     const res = await fetch(`${API_BASE}/clients/${encodeURIComponent(clientId)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders()
     });
     if (res.ok) return await res.json();
   } catch (err) {
@@ -1384,60 +1066,71 @@ export async function deleteClientFromDb(clientId: string) {
 }
 
 export async function getStaffFromDb() {
-  // 1. Cloud Realtime Database primary
-  try {
-    const cloudStaff = await fetchCloudStaff();
-    if (cloudStaff && Array.isArray(cloudStaff) && cloudStaff.length > 0) {
-      localStorage.setItem('atideto_staff_cache', JSON.stringify(cloudStaff));
-      return cloudStaff;
+  const mapStaffRow = (r: any) => ({
+    id: r.emp_id || r.empId || r.id,
+    empId: r.emp_id || r.empId || r.id,
+    emp_id: r.emp_id || r.empId || r.id,
+    name: r.name,
+    email: r.email || '',
+    phone: r.phone || '',
+    role: r.role || '',
+    department: r.department || '',
+    status: r.status || 'Active',
+    isActive: r.is_active !== undefined ? r.is_active !== 0 : r.isActive !== false,
+    financeRole: r.finance_role || r.financeRole || 'admin',
+    assignedStudents: r.assigned_students ?? r.assignedStudents ?? 0,
+    assigned_students: r.assigned_students ?? r.assignedStudents ?? 0,
+    accountHolder: r.account_holder ?? r.accountHolder ?? '',
+    account_holder: r.account_holder ?? r.accountHolder ?? '',
+    accountNo: r.account_no ?? r.accountNo ?? '',
+    account_no: r.account_no ?? r.accountNo ?? '',
+    ifscCode: r.ifsc_code ?? r.ifscCode ?? '',
+    ifsc_code: r.ifsc_code ?? r.ifscCode ?? '',
+    branch: r.branch || '',
+    upiLink: r.upi_link ?? r.upiLink ?? '',
+    upi_link: r.upi_link ?? r.upiLink ?? '',
+    scannerImage: r.scanner_image ?? r.scannerImage ?? '',
+    scanner_image: r.scanner_image ?? r.scannerImage ?? '',
+    instagram: r.instagram || '',
+    facebook: r.facebook || '',
+    linkedin: r.linkedin || '',
+    portfolio: r.portfolio || '',
+    otherSocials: typeof r.other_socials === 'string' ? JSON.parse(r.other_socials || '[]') : (r.other_socials || r.otherSocials || []),
+    other_socials: typeof r.other_socials === 'string' ? JSON.parse(r.other_socials || '[]') : (r.other_socials || r.otherSocials || [])
+  });
+
+  const sqlPromise = fetch(`${API_BASE}/staff`, { headers: getAuthHeaders() })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.success && Array.isArray(data.staff) ? data.staff.map(mapStaffRow) : null;
+    })
+    .catch((e) => {
+      console.warn('REST getStaff error:', e);
+      return null;
+    });
+
+  const cloudPromise = fetchCloudStaff()
+    .then((staff) => (Array.isArray(staff) ? staff.map(mapStaffRow) : null))
+    .catch((err) => {
+      console.warn('[API] Cloud staff fetch notice:', err);
+      return null;
+    });
+
+  const [sqlStaff, cloudStaff] = await Promise.all([sqlPromise, cloudPromise]);
+
+  if (sqlStaff || cloudStaff) {
+    const byKey = new Map<string, any>();
+    for (const m of [...(cloudStaff || []), ...(sqlStaff || [])]) {
+      const key = String(m.email || m.empId || m.id || '').trim().toLowerCase();
+      if (!key) continue;
+      byKey.set(key, { ...(byKey.get(key) || {}), ...m });
     }
-  } catch (err) {
-    console.warn('[API] Cloud staff fetch notice:', err);
+    const merged = Array.from(byKey.values());
+    localStorage.setItem('atideto_staff_cache', JSON.stringify(merged));
+    return merged;
   }
 
-  // 2. REST API secondary
-  try {
-    const res = await fetch(`${API_BASE}/staff`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.staff)) {
-        const mapped = data.staff.map((r: any) => ({
-          id: r.emp_id || r.id,
-          empId: r.emp_id || r.id,
-          emp_id: r.emp_id || r.id,
-          name: r.name,
-          email: r.email,
-          phone: r.phone,
-          role: r.role,
-          department: r.department,
-          status: r.status,
-          assignedStudents: r.assigned_students,
-          assigned_students: r.assigned_students,
-          accountHolder: r.account_holder || '',
-          account_holder: r.account_holder || '',
-          accountNo: r.account_no || '',
-          account_no: r.account_no || '',
-          ifscCode: r.ifsc_code || '',
-          ifsc_code: r.ifsc_code || '',
-          branch: r.branch || '',
-          upiLink: r.upi_link || '',
-          upi_link: r.upi_link || '',
-          scannerImage: r.scanner_image || '',
-          scanner_image: r.scanner_image || '',
-          instagram: r.instagram || '',
-          facebook: r.facebook || '',
-          linkedin: r.linkedin || '',
-          portfolio: r.portfolio || '',
-          otherSocials: typeof r.other_socials === 'string' ? JSON.parse(r.other_socials || '[]') : (r.other_socials || []),
-          other_socials: typeof r.other_socials === 'string' ? JSON.parse(r.other_socials || '[]') : (r.other_socials || [])
-        }));
-        localStorage.setItem('atideto_staff_cache', JSON.stringify(mapped));
-        return mapped;
-      }
-    }
-  } catch (e) {
-    console.warn('REST getStaff error:', e);
-  }
   try {
     const raw = localStorage.getItem('atideto_staff_cache');
     return raw ? JSON.parse(raw) : [];
@@ -1454,7 +1147,7 @@ export async function createStaffInDb(data: any) {
   try {
     const res = await fetch(`${API_BASE}/staff`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(data)
     });
     if (res.ok) return await res.json();
@@ -1472,7 +1165,7 @@ export async function updateStaffInDb(id: string | number, data: any) {
   try {
     const res = await fetch(`${API_BASE}/staff/${encodeURIComponent(String(id))}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(data)
     });
     if (res.ok) return await res.json();
@@ -1489,7 +1182,8 @@ export async function deleteStaffInDb(id: string | number) {
   saveCloudStaff(next);
   try {
     const res = await fetch(`${API_BASE}/staff/${encodeURIComponent(String(id))}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders()
     });
     if (res.ok) return await res.json();
   } catch (err) {
@@ -1499,7 +1193,38 @@ export async function deleteStaffInDb(id: string | number) {
 }
 
 export async function getPaymentsFromDb() {
-  // 1. Cloud Realtime Database primary
+  try {
+    const res = await fetch(`${API_BASE}/payments`, { headers: getAuthHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.payments)) {
+        const mapped = data.payments.map((r: any) => ({
+          id: r.txn_id || r.txnId || r.id,
+          txnId: r.txn_id || r.txnId || r.id,
+          studentId: r.student_id || r.studentId || null,
+          clientId: r.client_id || r.clientId || null,
+          studentName: r.student_name || r.payerName,
+          payer: r.payerName || r.student_name,
+          sourceType: r.sourceType,
+          entryType: r.entryType,
+          amount: r.amount,
+          amountPaise: r.amountPaise,
+          method: r.method,
+          status: r.status,
+          rawStatus: r.rawStatus,
+          course: r.course,
+          date: r.date,
+          reconciliationStatus: r.reconciliationStatus,
+          notes: r.notes
+        }));
+        localStorage.setItem('atideto_payments_cache', JSON.stringify(mapped));
+        return mapped;
+      }
+    }
+  } catch (e) {
+    console.warn('REST getPayments error:', e);
+  }
+
   try {
     const cloudPayments = await fetchCloudPayments();
     if (cloudPayments && Array.isArray(cloudPayments) && cloudPayments.length > 0) {
@@ -1510,29 +1235,6 @@ export async function getPaymentsFromDb() {
     console.warn('[API] Cloud payments fetch notice:', err);
   }
 
-  // 2. REST API secondary
-  try {
-    const res = await fetch(`${API_BASE}/payments`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.payments)) {
-        const mapped = data.payments.map((r: any) => ({
-          id: r.txn_id || r.id,
-          txnId: r.txn_id || r.id,
-          studentName: r.student_name,
-          amount: r.amount,
-          method: r.method,
-          status: r.status,
-          course: r.course,
-          date: r.date
-        }));
-        localStorage.setItem('atideto_payments_cache', JSON.stringify(mapped));
-        return mapped;
-      }
-    }
-  } catch (e) {
-    console.warn('REST getPayments error:', e);
-  }
   try {
     const raw = localStorage.getItem('atideto_payments_cache');
     return raw ? JSON.parse(raw) : [];
@@ -1542,22 +1244,24 @@ export async function getPaymentsFromDb() {
 }
 
 export async function recordPaymentInDb(data: any) {
-  const payments = await getPaymentsFromDb();
-  const next = [data, ...payments];
-  localStorage.setItem('atideto_payments_cache', JSON.stringify(next));
-  saveCloudPayments(next);
-  window.dispatchEvent(new Event('atideto_payment_update'));
   try {
     const res = await fetch(`${API_BASE}/payments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(data)
     });
-    if (res.ok) return await res.json();
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success) {
+      window.dispatchEvent(new Event('atideto_payment_update'));
+      return json;
+    }
+    if (json && !res.ok) {
+      return { success: false, error: json.error || 'Payment rejected by server.' };
+    }
   } catch (err) {
     console.warn('REST recordPayment error:', err);
   }
-  return { success: true, payment: data };
+  return { success: false, error: 'Payment API unavailable.' };
 }
 
 export async function verifyCertificateFromDb(query: string): Promise<{ success: boolean; verified: boolean; source?: string; student?: any; certificate?: any; message?: string } | null> {

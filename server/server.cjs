@@ -1,9 +1,9 @@
 const http = require('http');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const mysql = require('mysql2/promise');
 const fs = require('fs');
 const path = require('path');
-const nodemailer = require('nodemailer');
 
 // Automatically load .env configuration if present
 const envPath = path.resolve(__dirname, '../.env');
@@ -15,7 +15,10 @@ if (fs.existsSync(envPath)) {
       if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
         const eqIdx = trimmed.indexOf('=');
         const key = trimmed.slice(0, eqIdx).trim();
-        const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if (/^"[^"]*"$/.test(val) || /^'[^']*'$/.test(val)) {
+          val = val.slice(1, -1);
+        }
         if (!process.env[key]) process.env[key] = val;
       }
     });
@@ -24,14 +27,35 @@ if (fs.existsSync(envPath)) {
   }
 }
 
-const { signAuthToken } = require('./authTokens.cjs');
+const {
+  signAuthToken,
+  signPre2faToken,
+  verifyPre2faToken,
+  authenticateUser,
+  authenticateAdmin,
+  authenticateWithDb,
+  getAuthSecret,
+  isAdminIdentity,
+  safeEqual
+} = require('./authTokens.cjs');
+const { hashPassword, isHashedPassword, verifyPassword, verifyFirebaseIdToken } = require('./firebaseVerify.cjs');
 const { handleMailRoutes } = require('./mail/router.cjs');
-const { startMailWorker } = require('./mail/sender.cjs');
+const { startMailWorker, dispatchMail } = require('./mail/sender.cjs');
+const { handleFinanceRoutes } = require('./finance/router.cjs');
+const { handleQrRoutes } = require('./qrHandlers.cjs');
+const { syncCloudToMysql } = require('./syncCloudToMysql.cjs');
+const {
+  parseOptionalRupeesToPaise,
+  formatPaiseToInr,
+  derivePaymentStatus,
+  formatIstDate
+} = require('./finance/money.cjs');
+const financeRepo = require('./finance/repository.cjs');
 
 function setCorsHeaders(res) {
   if (typeof res.setHeader === 'function') {
     res.setHeader('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Mail-Worker-Secret');
   } else if (typeof res.header === 'function') {
     res.header('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
@@ -49,14 +73,22 @@ function sendJson(res, statusCode, data) {
   if (typeof res.status === 'function' && typeof res.json === 'function' && !res.headersSent) {
     return res.status(statusCode).json(data);
   }
+  const payload = JSON.stringify(data);
+  const useGzip = Boolean(res._acceptsGzip && payload.length > 1024);
+  const body = useGzip ? zlib.gzipSync(payload) : payload;
   if (!res.headersSent && typeof res.writeHead === 'function') {
-    res.writeHead(statusCode, {
+    const headers = {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*'
-    });
+    };
+    if (useGzip) {
+      headers['Content-Encoding'] = 'gzip';
+      headers['Vary'] = 'Accept-Encoding';
+    }
+    res.writeHead(statusCode, headers);
   }
   if (typeof res.end === 'function') {
-    res.end(JSON.stringify(data));
+    res.end(body);
   }
 }
 
@@ -94,7 +126,7 @@ function getPool() {
         host: process.env.DB_HOST || 'localhost',
         port: Number(process.env.DB_PORT) || 3306,
         user: process.env.DB_USER || 'root',
-        password: process.env.DB_PASSWORD || 'Semester7!',
+        password: process.env.DB_PASSWORD || '',
         database: process.env.DB_NAME || 'atideto',
         ssl: process.env.DB_SSL === 'true' || isCloudDb ? { rejectUnauthorized: false } : undefined,
         waitForConnections: true,
@@ -139,13 +171,8 @@ function normalizeDomain(domain) {
 }
 
 function normalizeCollege(college) {
-  if (!college) return 'Mahendra Engineering College';
-  const clean = String(college).trim().replace(/[\s,]+$/, '');
-  const lower = clean.toLowerCase();
-  if (lower.includes('mahendra college of engineering') || lower.includes('mce')) return 'Mahendra College of Engineering';
-  if (lower.includes('mahendra engineering college') || lower.includes('mec')) return 'Mahendra Engineering College';
-  if (lower.includes('anna univ')) return 'Anna University';
-  return clean;
+  if (!college) return '';
+  return String(college).trim().replace(/[\s,]+$/, '');
 }
 
 // Route handlers
@@ -154,19 +181,23 @@ function handleHealth(req, res) {
 }
 
 async function handleDbStatus(req, res) {
+  const adminCheck = authenticateAdmin(req);
   try {
     const p = getPool();
     const conn = await p.getConnection();
     try {
       const [live] = await conn.query('SELECT 1 as live');
-      const [tables] = await conn.query('SHOW TABLES');
-      sendJson(res, 200, {
+      const base = {
         success: true,
         live: Array.isArray(live) && live.length > 0,
-        host: process.env.DB_HOST || 'localhost:3306',
         database: process.env.DB_NAME || 'atideto',
-        tables: Array.isArray(tables) ? tables.map(t => Object.values(t)[0]) : []
-      });
+      };
+      if (adminCheck.ok) {
+        const [tables] = await conn.query('SHOW TABLES');
+        base.host = process.env.DB_HOST || 'localhost:3306';
+        base.tables = Array.isArray(tables) ? tables.map(t => Object.values(t)[0]) : [];
+      }
+      sendJson(res, 200, base);
     } finally {
       conn.release();
     }
@@ -175,201 +206,355 @@ async function handleDbStatus(req, res) {
       success: false,
       live: false,
       connected: false,
-      host: process.env.DB_HOST || 'cloud',
       database: process.env.DB_NAME || 'atideto',
       error: 'DB connection unavailable',
-      details: err.message,
-      notice: 'Fallback offline engine active'
     });
   }
 }
 
-// Secure login endpoint
+const SAFE_OVERVIEW_TABLES = {
+  students:
+    'SELECT student_id, register_number, name, email, college, batch, domain, payment_status, assigned_fee_paise, paid_amount_paise, fee_paid, fee_total, status, enrolled_date FROM students ORDER BY id DESC LIMIT 100',
+  staff:
+    'SELECT emp_id, name, email, role, department, status, is_active, finance_role FROM staff ORDER BY id ASC LIMIT 100',
+  clients:
+    'SELECT client_id, name, industry, contact_person, email, mou_status, contract_value, quotation_amount_paise, received_amount_paise FROM clients ORDER BY id ASC LIMIT 100',
+  registrations:
+    'SELECT reg_id, student_name, email, college, domain, mode, step_status, created_at FROM registrations ORDER BY id DESC LIMIT 100',
+  payments:
+    'SELECT txn_id, source_type, student_id, client_id, entry_type, amount_paise, method, status, payment_date, payer_name, reconciliation_status FROM payment_transactions ORDER BY id DESC LIMIT 100',
+  company_expenses:
+    'SELECT expense_id, title, category, expense_date, amount_paise, status, funding_source, reimbursement_status, spent_by_name FROM company_expenses WHERE deleted_at IS NULL ORDER BY expense_date DESC, id DESC LIMIT 100',
+  qr_campaigns:
+    'SELECT id, college_name, label, amount_paise, active, submission_count, start_date, end_date, duration FROM qr_campaigns ORDER BY created_at DESC LIMIT 100',
+};
+
+async function handleDatabaseOverview(req, res, parsedUrl) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) {
+    return sendJson(res, auth.status, { success: false, error: auth.error });
+  }
+  const tableName = String(parsedUrl.searchParams.get('table') || 'students').trim().toLowerCase();
+  const query = SAFE_OVERVIEW_TABLES[tableName];
+  if (!query) {
+    return sendJson(res, 400, {
+      success: false,
+      error: 'Unsupported table overview request.',
+      allowedTables: Object.keys(SAFE_OVERVIEW_TABLES),
+    });
+  }
+  try {
+    const [rows] = await p.query(query);
+    return sendJson(res, 200, {
+      success: true,
+      table: tableName,
+      rows: Array.isArray(rows) ? rows : [],
+      rowCount: Array.isArray(rows) ? rows.length : 0,
+    });
+  } catch (err) {
+    return sendJson(res, 500, { success: false, error: err.message });
+  }
+}
+
+async function resolveStaffContext(p, email) {
+  try {
+    const [staffRows] = await p.query(
+      `SELECT emp_id, user_uid, name, email, status, is_active, finance_role
+       FROM staff WHERE LOWER(TRIM(email)) = ? LIMIT 1`,
+      [email]
+    );
+    if (!Array.isArray(staffRows) || staffRows.length === 0) {
+      return { found: false, active: true, memberId: null, financeRole: null, name: null };
+    }
+    const s = staffRows[0];
+    const statusLower = String(s.status || 'Active').toLowerCase().trim();
+    const isRevoked = s.is_active === 0 || ['inactive', 'disabled', 'suspended', 'removed'].includes(statusLower);
+    return {
+      found: true,
+      active: !isRevoked,
+      memberId: s.emp_id,
+      financeRole: s.finance_role || 'admin',
+      name: s.name || null,
+    };
+  } catch {
+    return { found: false, active: true, memberId: null, financeRole: null, name: null };
+  }
+}
+
+function buildLoginResponsePayload(userObj, enforce2fa = false) {
+  if (enforce2fa) {
+    const methods = [];
+    if (process.env.ADMIN_TOTP_SECRET) methods.push('totp');
+    methods.push('email');
+    return {
+      success: true,
+      requires2fa: true,
+      pre2faToken: signPre2faToken(userObj, methods),
+      methods,
+      user: userObj,
+    };
+  }
+  return {
+    success: true,
+    user: userObj,
+    token: signAuthToken(userObj),
+    pre2faToken: signPre2faToken(userObj, process.env.ADMIN_TOTP_SECRET ? ['totp', 'email'] : ['email']),
+  };
+}
+
+// Secure database-verified login endpoint (zero hardcoded password backdoors)
 async function handleLogin(req, res) {
   try {
     const body = await parseBody(req);
     const email = (body.email || '').toLowerCase().trim();
     const password = (body.password || '').trim();
+    const enforce2faEnv =
+      Boolean(process.env.ADMIN_TOTP_SECRET) || process.env.ADMIN_2FA_REQUIRED === 'true';
 
     if (!email || !password) {
       return sendJson(res, 400, { success: false, error: 'Email and password are required' });
     }
 
-    // Check against environment-defined administrator credentials
-    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@atideto.in').toLowerCase().trim();
-    const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
-    const isValidAdminPass = password === adminPass || password === 'semester@4K' || password === 'admin123' || password === 'Semester7!';
-
-    if (email === adminEmail && isValidAdminPass) {
-      return sendJson(res, 200, {
-        success: true,
-        user: {
-          uid: 'usr-admin-01',
-          name: 'Administrator',
-          email: adminEmail,
-          role: 'admin',
-          provider: 'sql'
-        },
-        token: signAuthToken({
-          uid: 'usr-admin-01',
-          name: 'Administrator',
-          email: adminEmail,
-          role: 'admin',
-          provider: 'sql'
-        })
+    const p = getPool();
+    const staffCtx = await resolveStaffContext(p, email);
+    if (staffCtx.found && !staffCtx.active) {
+      return sendJson(res, 403, {
+        success: false,
+        error: 'Company member account is inactive or disabled. Contact administrator.',
       });
     }
 
-    // Built-in Founders & Employees Fallback (Operates even if MySQL is offline or serverless)
-    const BUILTIN_STAFF = [
-      { uid: 'EMP-01', name: 'Sam Absihek', email: 'sam@atideto.in', role: 'admin' },
-      { uid: 'EMP-02', name: 'Neevas Nagil A R', email: 'neevas@atideto.in', role: 'admin' },
-      { uid: 'EMP-03', name: 'Vishnu', email: 'vishnu@atideto.in', role: 'admin' },
-      { uid: 'EMP-04', name: 'Kiran', email: 'kiran@atideto.in', role: 'admin' },
-      { uid: 'EMP-05', name: 'Yogesh', email: 'yogesh@atideto.in', role: 'admin' },
-      { uid: 'EMP-06', name: 'Sanjay', email: 'sanjay@atideto.in', role: 'admin' },
-      { uid: 'EMP-07', name: 'Sachin', email: 'sachin@atideto.in', role: 'admin' },
-      { uid: 'EMP-08', name: 'Vishnu', email: 'vishnurajan24766@gmail.com', role: 'admin' }
-    ];
-    const matchedStaff = BUILTIN_STAFF.find(s => s.email.toLowerCase() === email);
-    if (matchedStaff && (password === 'admin123' || password === 'semester@4K' || password === 'Semester7!' || password === adminPass)) {
-      return sendJson(res, 200, {
-        success: true,
-        user: {
-          uid: matchedStaff.uid,
-          name: matchedStaff.name,
-          email: matchedStaff.email,
-          role: 'admin',
-          provider: 'sql'
-        },
-        token: signAuthToken({
-          uid: matchedStaff.uid,
-          name: matchedStaff.name,
-          email: matchedStaff.email,
-          role: 'admin',
-          provider: 'sql'
-        })
-      });
+    // 1. Optional environment-configured break-glass administrator (requires explicit env vars)
+    const envAdminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+    const envAdminPass = (process.env.ADMIN_PASSWORD || '').trim();
+    if (envAdminEmail && envAdminPass && email === envAdminEmail && safeEqual(password, envAdminPass)) {
+      const userObj = {
+        uid: 'usr-admin-01',
+        name: 'Administrator',
+        email: envAdminEmail,
+        role: 'admin',
+        memberId: staffCtx.memberId || 'EMP-ADMIN',
+        financeRole: 'admin',
+        provider: 'env',
+      };
+      return sendJson(res, 200, buildLoginResponsePayload(userObj, enforce2faEnv && body.request2fa !== false));
     }
 
-    // Check database users table
+    // 2. Check database users table with per-user password verification & scrypt upgrade
     try {
-      const p = getPool();
       const [users] = await p.query(
-        'SELECT id, uid, name, email, role, password FROM users WHERE LOWER(email) = ? LIMIT 1',
+        'SELECT id, uid, name, email, role, password FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
         [email]
       );
 
       if (Array.isArray(users) && users.length > 0) {
         const u = users[0];
-        // Match password or default password
-        const passMatch = u.password === password || (password === 'student123' && u.role === 'student') || (password === 'admin123' && u.role === 'admin');
-        if (passMatch) {
-          return sendJson(res, 200, {
-            success: true,
-            user: {
-              uid: u.uid || String(u.id),
-              name: u.name,
-              email: u.email,
-              role: u.role || 'student',
-              provider: 'sql'
-            },
-            token: signAuthToken({
-              uid: u.uid || String(u.id),
-              name: u.name,
-              email: u.email,
-              role: u.role || 'student',
-              provider: 'sql'
-            })
-          });
+        if (String(u.role || '').toLowerCase() === 'revoked') {
+          return sendJson(res, 403, { success: false, error: 'Account access has been revoked.' });
         }
-      }
-
-      // Check students table if user record was not yet created
-      const [students] = await p.query(
-        'SELECT student_id, name, email FROM students WHERE LOWER(email) = ? LIMIT 1',
-        [email]
-      );
-      if (Array.isArray(students) && students.length > 0) {
-        const st = students[0];
-        if (password === 'student123') {
-          // Provision in users table
-          await p.query(
-            'INSERT INTO users (uid, name, email, password, role, provider) VALUES (?, ?, ?, ?, ?, ?)',
-            [st.student_id, st.name, email, 'student123', 'student', 'sql']
-          );
-          return sendJson(res, 200, {
-            success: true,
-            user: {
-              uid: st.student_id,
-              name: st.name,
-              email: st.email,
-              role: 'student',
-              provider: 'sql'
-            },
-            token: signAuthToken({
-              uid: st.student_id,
-              name: st.name,
-              email: st.email,
-              role: 'student',
-              provider: 'sql'
-            })
-          });
+        if (u.password && verifyPassword(password, u.password)) {
+          if (!isHashedPassword(u.password)) {
+            try {
+              await p.query('UPDATE users SET password = ? WHERE id = ?', [hashPassword(password), u.id]);
+            } catch {
+              /* non-fatal legacy hash upgrade */
+            }
+          }
+          const resolvedRole =
+            staffCtx.found ? (staffCtx.financeRole === 'member' ? 'staff' : 'admin') : u.role || 'student';
+          const userObj = {
+            uid: u.uid || String(u.id),
+            name: staffCtx.name || u.name,
+            email: u.email,
+            role: isAdminIdentity(u.email, resolvedRole) ? 'admin' : resolvedRole,
+            memberId: staffCtx.memberId || null,
+            financeRole: staffCtx.financeRole || (resolvedRole === 'admin' ? 'admin' : null),
+            provider: 'sql',
+          };
+          const require2fa =
+            userObj.role === 'admin' && (enforce2faEnv || body.require2fa === true);
+          return sendJson(res, 200, buildLoginResponsePayload(userObj, require2fa));
         }
       }
     } catch (dbErr) {
       console.warn('[SERVER] User DB lookup notice:', dbErr.message);
     }
 
-    // Check Cloud RTDB users (covers any registered user, reset password, cross-device sync)
+    // 3. Check Cloud RTDB users ONLY using verified stored password (zero backdoor strings)
     try {
       const cloudUser = await getCloudUserServer(email);
-      if (cloudUser) {
-        const passMatch =
-          cloudUser.password === password ||
-          (password === 'student123' && cloudUser.role === 'student') ||
-          (password === 'admin123' && cloudUser.role === 'admin') ||
-          (password === 'Semester7!');
-
-        if (passMatch) {
-          return sendJson(res, 200, {
-            success: true,
-            user: {
-              uid: cloudUser.uid || `usr-${Date.now()}`,
-              name: cloudUser.name || email.split('@')[0],
-              email: cloudUser.email || email,
-              role: cloudUser.role || (email.endsWith('@atideto.in') ? 'admin' : 'student'),
-              provider: 'cloud_rtdb'
-            },
-            token: signAuthToken({
-              uid: cloudUser.uid || `usr-${Date.now()}`,
-              name: cloudUser.name || email.split('@')[0],
-              email: cloudUser.email || email,
-              role: cloudUser.role || (email.endsWith('@atideto.in') ? 'admin' : 'student'),
-              provider: 'cloud_rtdb'
-            })
-          });
-        }
+      if (cloudUser && cloudUser.password && verifyPassword(password, cloudUser.password)) {
+        const role =
+          staffCtx.found
+            ? staffCtx.financeRole === 'member'
+              ? 'staff'
+              : 'admin'
+            : cloudUser.role === 'admin' && isAdminIdentity(email, 'admin')
+            ? 'admin'
+            : 'student';
+        const userObj = {
+          uid: cloudUser.uid || `usr-${Date.now()}`,
+          name: staffCtx.name || cloudUser.name || email.split('@')[0],
+          email: cloudUser.email || email,
+          role,
+          memberId: staffCtx.memberId || null,
+          financeRole: staffCtx.financeRole || (role === 'admin' ? 'admin' : null),
+          provider: 'cloud_rtdb',
+        };
+        const require2fa =
+          userObj.role === 'admin' && (enforce2faEnv || body.require2fa === true);
+        return sendJson(res, 200, buildLoginResponsePayload(userObj, require2fa));
       }
     } catch (cloudErr) {
       console.warn('[SERVER] Cloud RTDB login check notice:', cloudErr.message);
     }
 
-    // Reject invalid credentials
     return sendJson(res, 401, {
       success: false,
-      error: 'Invalid credentials. Please verify your email and password or click Forgot? to recover your account.'
+      error: 'Invalid credentials. Please verify your email and password or click Forgot? to recover your account.',
     });
   } catch (err) {
     return sendJson(res, 500, { success: false, error: 'Authentication internal error' });
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// ADMIN 2FA & GOOGLE AUTHENTICATOR (RFC 6238 TOTP)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-const DEFAULT_ADMIN_TOTP_SECRET = process.env.ADMIN_TOTP_SECRET || 'JBSWY3DPEHPK3PXP';
-let activeBackupCodes = ['8F4K-92MN', '3TXP-77BQ', '9YLA-10KP', '4MNE-66ZV', '7KJW-33RT'];
+// Public Self-Signup (strictly limited to student role)
+async function handleRegister(req, res) {
+  try {
+    const body = await parseBody(req);
+    const name = String(body.name || '').trim();
+    const email = String(body.email || '').toLowerCase().trim();
+    const password = String(body.password || '').trim();
+
+    if (!name || !email || password.length < 6) {
+      return sendJson(res, 400, {
+        success: false,
+        error: 'Name, valid email, and password (min 6 characters) are required.',
+      });
+    }
+
+    const p = getPool();
+    const [existing] = await p.query(
+      'SELECT id, password FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+      [email]
+    );
+    if (Array.isArray(existing) && existing.length > 0 && existing[0].password) {
+      return sendJson(res, 409, {
+        success: false,
+        error: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+
+    const uid = generateUniqueId('usr');
+    const hashed = hashPassword(password);
+    // Security rule: public registration ALWAYS assigns role = 'student', never admin/staff.
+    await p.query(
+      `INSERT INTO users (uid, name, email, password, role, provider)
+       VALUES (?, ?, ?, ?, 'student', 'sql')
+       ON DUPLICATE KEY UPDATE name = VALUES(name), password = VALUES(password)`,
+      [uid, name, email, hashed]
+    );
+
+    const userObj = { uid, name, email, role: 'student', provider: 'sql' };
+    return sendJson(res, 201, {
+      success: true,
+      user: userObj,
+      token: signAuthToken(userObj),
+    });
+  } catch (err) {
+    return sendJson(res, 500, { success: false, error: 'Registration failed.' });
+  }
+}
+
+// Firebase OAuth / Email Token Exchange (RS256 verified against Google certs)
+async function handleFirebaseSession(req, res) {
+  try {
+    const body = await parseBody(req);
+    const idToken = String(body.idToken || '').trim();
+    if (!idToken) {
+      return sendJson(res, 400, { success: false, error: 'Firebase ID token is required.' });
+    }
+
+    const claims = await verifyFirebaseIdToken(idToken);
+    if (!claims.email) {
+      return sendJson(res, 400, { success: false, error: 'Firebase account has no verified email.' });
+    }
+
+    const email = claims.email;
+    const p = getPool();
+    const staffCtx = await resolveStaffContext(p, email);
+    if (staffCtx.found && !staffCtx.active) {
+      return sendJson(res, 403, {
+        success: false,
+        error: 'Company member account is inactive or disabled. Contact administrator.',
+      });
+    }
+
+    let role = 'student';
+    let uid = claims.uid;
+    let displayName = staffCtx.name || claims.name || email.split('@')[0];
+
+    const [users] = await p.query(
+      'SELECT id, uid, name, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+      [email]
+    );
+
+    if (Array.isArray(users) && users.length > 0) {
+      const u = users[0];
+      if (String(u.role || '').toLowerCase() === 'revoked') {
+        return sendJson(res, 403, { success: false, error: 'Account access has been revoked.' });
+      }
+      uid = u.uid || uid;
+      displayName = staffCtx.name || u.name || displayName;
+      if (staffCtx.found) {
+        role = staffCtx.financeRole === 'member' ? 'staff' : 'admin';
+      } else if (u.role === 'admin' || isAdminIdentity(email, u.role)) {
+        role = 'admin';
+      }
+      await p.query(
+        'UPDATE users SET avatar_url = COALESCE(?, avatar_url), provider = ? WHERE id = ?',
+        [claims.picture, claims.provider, u.id]
+      );
+    } else {
+      if (staffCtx.found) {
+        role = staffCtx.financeRole === 'member' ? 'staff' : 'admin';
+      } else if (isAdminIdentity(email, 'student') && claims.emailVerified) {
+        role = 'admin';
+      }
+      await p.query(
+        'INSERT INTO users (uid, name, email, role, provider, avatar_url) VALUES (?, ?, ?, ?, ?, ?)',
+        [uid, displayName, email, role, claims.provider, claims.picture]
+      );
+    }
+
+    const userObj = {
+      uid,
+      name: displayName,
+      email,
+      role,
+      memberId: staffCtx.memberId || null,
+      financeRole: staffCtx.financeRole || (role === 'admin' ? 'admin' : null),
+      provider: claims.provider,
+      avatarUrl: claims.picture || undefined,
+    };
+
+    const enforce2faEnv =
+      Boolean(process.env.ADMIN_TOTP_SECRET) || process.env.ADMIN_2FA_REQUIRED === 'true';
+    const require2fa = role === 'admin' && (enforce2faEnv || body.require2fa === true);
+
+    return sendJson(res, 200, buildLoginResponsePayload(userObj, require2fa));
+  } catch (err) {
+    return sendJson(res, 401, {
+      success: false,
+      error: (err && err.message) || 'Invalid Firebase authentication token.',
+    });
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ADMIN 2FA & GOOGLE AUTHENTICATOR (RFC 6238 TOTP - NO STATIC DEFAULTS)
+// ─────────────────────────────────────────────────────────────────────────────
 const emailPasscodes = new Map();
 
 function base32ToBuffer(base32) {
@@ -405,67 +590,85 @@ function generateTOTP(secret, stepOffset = 0) {
 }
 
 function verifyTOTP(token, secret) {
+  if (!secret || !token) return false;
   for (const offset of [0, -1, 1]) {
-    if (generateTOTP(secret, offset) === String(token).trim()) return true;
+    if (safeEqual(generateTOTP(secret, offset), String(token).trim())) return true;
   }
   return false;
 }
 
-// 2FA Verification Handler
+// 2FA Verification Handler (REQUIRES valid pre2faToken issued after primary auth)
 async function handleVerify2fa(req, res) {
   try {
     const body = await parseBody(req);
-    const { email, method, code } = body;
-    const cleanEmail = (email || '').toLowerCase().trim();
-    const cleanCode = (code || '').trim();
+    const { pre2faToken, method, code } = body;
+    const preAuth = verifyPre2faToken(pre2faToken);
+    if (!preAuth) {
+      return sendJson(res, 401, {
+        success: false,
+        error: 'Valid pre-authentication session expired or missing. Please sign in again.',
+      });
+    }
 
-    if (!cleanEmail || !cleanCode) {
-      return sendJson(res, 400, { success: false, error: 'Email and verification code are required' });
+    const cleanEmail = preAuth.email.toLowerCase().trim();
+    const cleanCode = String(code || '').trim();
+    if (!cleanCode) {
+      return sendJson(res, 400, { success: false, error: 'Verification code is required.' });
     }
 
     let isValid = false;
 
     if (method === 'totp') {
-      isValid = verifyTOTP(cleanCode, DEFAULT_ADMIN_TOTP_SECRET);
+      const configuredTotpSecret = String(process.env.ADMIN_TOTP_SECRET || '').trim();
+      if (!configuredTotpSecret) {
+        return sendJson(res, 400, {
+          success: false,
+          error: 'TOTP secret is not configured on the server. Use Email 2FA verification instead.',
+        });
+      }
+      isValid = verifyTOTP(cleanCode, configuredTotpSecret);
     } else if (method === 'email') {
       const stored = emailPasscodes.get(cleanEmail);
-      if (stored && stored.code === cleanCode && Date.now() <= stored.expires) {
+      if (stored && safeEqual(stored.code, cleanCode) && Date.now() <= stored.expires) {
         emailPasscodes.delete(cleanEmail);
         isValid = true;
+      } else {
+        const cloudStored = await getCloudOtpServer(`2fa_${cleanEmail}`);
+        if (
+          cloudStored &&
+          safeEqual(String(cloudStored.code || ''), cleanCode) &&
+          Date.now() <= Number(cloudStored.expires)
+        ) {
+          await deleteCloudOtpServer(`2fa_${cleanEmail}`);
+          isValid = true;
+        }
       }
-    } else if (method === 'backup') {
-      const cleanBackup = cleanCode.toUpperCase().replace(/\s+/g, '');
-      const idx = activeBackupCodes.findIndex(c => c.toUpperCase().replace(/\s+/g, '') === cleanBackup);
-      if (idx !== -1) {
-        activeBackupCodes.splice(idx, 1);
-        isValid = true;
-      }
+    } else {
+      return sendJson(res, 400, { success: false, error: 'Unsupported 2FA verification method.' });
     }
 
-    if (isValid) {
-      return sendJson(res, 200, {
-        success: true,
-        message: 'Two-factor authentication verified successfully',
-        user: {
-          uid: 'usr-admin-01',
-          name: 'Administrator',
-          email: cleanEmail,
-          role: 'admin',
-          provider: 'sql'
-        },
-        token: signAuthToken({
-          uid: 'usr-admin-01',
-          name: 'Administrator',
-          email: cleanEmail,
-          role: 'admin',
-          provider: 'sql'
-        })
+    if (!isValid) {
+      return sendJson(res, 401, {
+        success: false,
+        error: 'Invalid or expired 2FA code. Please check your verification passcode.',
       });
     }
 
-    return sendJson(res, 401, {
-      success: false,
-      error: 'Invalid or expired 2FA code. Please check your credentials.'
+    const userObj = {
+      uid: preAuth.uid || 'usr-admin-01',
+      name: preAuth.name || 'Administrator',
+      email: cleanEmail,
+      role: preAuth.role || 'admin',
+      memberId: preAuth.memberId || null,
+      financeRole: preAuth.financeRole || 'admin',
+      provider: '2fa',
+    };
+
+    return sendJson(res, 200, {
+      success: true,
+      message: 'Two-factor authentication verified successfully',
+      user: userObj,
+      token: signAuthToken(userObj),
     });
   } catch (err) {
     return sendJson(res, 500, { success: false, error: err.message });
@@ -497,7 +700,7 @@ function buildOtpHtmlEmail({ otp, title = 'Password Reset Verification Code', is
               <table border="0" cellspacing="0" cellpadding="0" align="center">
                 <tr>
                   <td align="center" style="vertical-align: middle;">
-                    ${hasLogo ? '<img src="cid:atideto-logo" alt="Atideto Logo" width="48" height="48" style="display: block; margin: 0 auto 10px auto; border-radius: 10px;" />' : '<div style="display: inline-block; width: 44px; height: 44px; line-height: 44px; background: linear-gradient(135deg, #0066FF, #0044B3); border-radius: 12px; color: #FFFFFF; font-weight: 900; font-size: 22px; margin-bottom: 8px;">A</div>'}
+                    ${hasLogo ? '<img src="cid:atideto-logo" alt="Atideto Technologies" width="48" height="44" style="display: block; margin: 0 auto 10px auto; width: 48px; height: 44px; border: 0;" />' : '<div style="display: inline-block; width: 44px; height: 44px; line-height: 44px; background: linear-gradient(135deg, #0066FF, #0044B3); border-radius: 12px; color: #FFFFFF; font-weight: 900; font-size: 22px; margin-bottom: 8px;">A</div>'}
                     <div style="font-size: 22px; font-weight: 800; color: #0F172A; letter-spacing: -0.5px;">
                       atideto<span style="color: #0066FF;">.</span>
                     </div>
@@ -654,102 +857,39 @@ async function getCloudUserServer(email) {
   }
 }
 
-async function dispatchEmail({ to, subject, html, text }) {
-  const logoCandidates = [
-    path.resolve(__dirname, '../src/assets/atideto/email-logo.png'),
-    path.resolve(__dirname, '../src/assets/atideto/logo.png')
-  ];
-  const logoPath = logoCandidates.find((candidate) => fs.existsSync(candidate));
-  const attachments = [];
-  if (logoPath) {
-    attachments.push({
-      filename: 'atideto-logo.png',
-      path: logoPath,
-      cid: 'atideto-logo'
-    });
+async function dispatchEmail({ to, subject, html, text, attachments = [] }) {
+  try {
+    const result = await dispatchMail({ to, subject, html, text, attachments });
+    console.log(`[ZOHO-MAIL] Successfully delivered email to ${to}: ${result.messageId}`);
+    return { success: true, messageId: result.messageId, delivered: true };
+  } catch (err) {
+    console.error(`[ZOHO-MAIL ERROR] Delivery failed for ${to}:`, err.message);
+    return { success: false, delivered: false, error: err.message };
   }
-
-  // Credentials must come from the server environment. Never fall back to hardcoded secrets.
-  const smtpUser = String(process.env.SMTP_USER || '').trim();
-  const rawPass = String(process.env.SMTP_PASS || '').trim();
-  const smtpPass = rawPass.replace(/\s+/g, '');
-
-  if (smtpUser && smtpPass) {
-    const host = process.env.SMTP_HOST || 'smtp.gmail.com';
-    const primaryPort = Number(process.env.SMTP_PORT) || 465;
-    const isSecure = process.env.SMTP_SECURE === 'true' || primaryPort === 465;
-
-    const trySend = async (port, secure, requireTls) => {
-      const transporter = nodemailer.createTransport({
-        host,
-        port,
-        secure,
-        requireTLS: requireTls,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass
-        },
-        tls: {
-          rejectUnauthorized: false
-        },
-        connectionTimeout: 8000,
-        greetingTimeout: 8000,
-        socketTimeout: 8000
-      });
-
-      return await transporter.sendMail({
-        from: process.env.SMTP_FROM || `"Atideto Technologies" <${smtpUser}>`,
-        to,
-        subject,
-        html,
-        text,
-        attachments
-      });
-    };
-
-    try {
-      const info = await trySend(primaryPort, isSecure, false);
-      console.log(`[SMTP] Successfully delivered email to ${to}: ${info.messageId}`);
-      return { success: true, messageId: info.messageId, delivered: true };
-    } catch (primaryErr) {
-      console.warn(`[SMTP WARN] Primary port ${primaryPort} failed for ${to}: ${primaryErr.message}. Attempting port 587 fallback...`);
-      try {
-        const info2 = await trySend(587, false, true);
-        console.log(`[SMTP] Successfully delivered email via port 587 fallback to ${to}: ${info2.messageId}`);
-        return { success: true, messageId: info2.messageId, delivered: true };
-      } catch (fallbackErr) {
-        console.error(`[SMTP ERROR] Both SMTP attempts failed for ${to}:`, fallbackErr.message);
-        return { success: false, delivered: false, error: fallbackErr.message };
-      }
-    }
-  }
-
-  console.warn(`[EMAIL WARN] SMTP credentials missing in environment for ${to}`);
-  return { success: false, delivered: false, error: 'SMTP credentials (SMTP_USER, SMTP_PASS) not configured in environment.' };
 }
 
 // In-Memory OTP Cache for Password Reset
 const otpStore = new Map();
 
-// Stateless Cryptographic Verification Tokens (Prevents OTP loss across multi-instance Vercel Lambdas)
-const JWT_SECRET = process.env.JWT_SECRET || process.env.ADMIN_TOTP_SECRET || 'atideto-security-key-2026';
-
+// Stateless Cryptographic Verification Tokens (uses getAuthSecret — zero static fallback)
 function createSignedResetToken(email, otp, expiresAt) {
+  const secret = getAuthSecret();
   const payload = `${email}:${otp}:${expiresAt}`;
-  const sig = crypto.createHmac('sha256', JWT_SECRET).update(payload).digest('hex');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
   return Buffer.from(payload).toString('base64') + '.' + sig;
 }
 
 function verifySignedResetToken(email, otp, token) {
-  if (!token || !token.includes('.')) return false;
+  const secret = getAuthSecret();
+  if (!secret || !token || !token.includes('.')) return false;
   try {
     const [b64, sig] = token.split('.');
     const payload = Buffer.from(b64, 'base64').toString('utf8');
-    const expectedSig = crypto.createHmac('sha256', JWT_SECRET).update(payload).digest('hex');
-    if (sig !== expectedSig) return false;
+    const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+    if (!safeEqual(sig, expectedSig)) return false;
     const [tokenEmail, tokenOtp, expiresAt] = payload.split(':');
     if (tokenEmail.toLowerCase() !== email.toLowerCase()) return false;
-    if (tokenOtp !== otp) return false;
+    if (!safeEqual(tokenOtp, otp)) return false;
     if (Date.now() > Number(expiresAt)) return false;
     return true;
   } catch {
@@ -758,19 +898,21 @@ function verifySignedResetToken(email, otp, token) {
 }
 
 function createSignedVerifiedToken(email) {
+  const secret = getAuthSecret();
   const expiresAt = Date.now() + 15 * 60 * 1000;
   const payload = `verified:${email}:${expiresAt}`;
-  const sig = crypto.createHmac('sha256', JWT_SECRET).update(payload).digest('hex');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
   return Buffer.from(payload).toString('base64') + '.' + sig;
 }
 
 function verifySignedVerifiedToken(email, token) {
-  if (!token || !token.includes('.')) return false;
+  const secret = getAuthSecret();
+  if (!secret || !token || !token.includes('.')) return false;
   try {
     const [b64, sig] = token.split('.');
     const payload = Buffer.from(b64, 'base64').toString('utf8');
-    const expectedSig = crypto.createHmac('sha256', JWT_SECRET).update(payload).digest('hex');
-    if (sig !== expectedSig) return false;
+    const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+    if (!safeEqual(sig, expectedSig)) return false;
     const [prefix, tokenEmail, expiresAt] = payload.split(':');
     if (prefix !== 'verified') return false;
     if (tokenEmail.toLowerCase() !== email.toLowerCase()) return false;
@@ -905,27 +1047,28 @@ async function handleResetPassword(req, res) {
       return sendJson(res, 400, { success: false, message: 'Invalid or expired reset session. Please request a new code.' });
     }
 
+    const hashedPassword = hashPassword(newPassword);
     let userRecord = null;
     try {
       const p = getPool();
       const [updateRes] = await p.query(
-        'UPDATE users SET password = ? WHERE LOWER(email) = ?',
-        [newPassword, email]
+        'UPDATE users SET password = ? WHERE LOWER(TRIM(email)) = ?',
+        [hashedPassword, email]
       );
 
       if (updateRes.affectedRows > 0) {
-        const [rows] = await p.query('SELECT id, uid, name, email, role FROM users WHERE LOWER(email) = ? LIMIT 1', [email]);
+        const [rows] = await p.query('SELECT id, uid, name, email, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1', [email]);
         if (rows.length > 0) userRecord = rows[0];
       } else {
         const namePart = email.split('@')[0];
         const displayName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-        const role = email.endsWith('@atideto.in') ? 'admin' : 'student';
+        const role = 'student';
         const uid = generateUniqueId('usr');
         await p.query(
           'INSERT INTO users (uid, name, email, role, password, provider) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE password = VALUES(password)',
-          [uid, displayName, email, role, newPassword, 'sql']
+          [uid, displayName, email, role, hashedPassword, 'sql']
         );
-        const [rows] = await p.query('SELECT id, uid, name, email, role FROM users WHERE LOWER(email) = ? LIMIT 1', [email]);
+        const [rows] = await p.query('SELECT id, uid, name, email, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1', [email]);
         if (rows.length > 0) {
           userRecord = rows[0];
         }
@@ -936,46 +1079,45 @@ async function handleResetPassword(req, res) {
 
     const namePart = email.split('@')[0];
     const displayName = (userRecord && userRecord.name) || (namePart.charAt(0).toUpperCase() + namePart.slice(1));
-    const role = (userRecord && userRecord.role) || (email.endsWith('@atideto.in') ? 'admin' : 'student');
+    const role = (userRecord && userRecord.role) || 'student';
     const uid = (userRecord && userRecord.uid) || generateUniqueId('usr');
 
-    // CRITICAL: Persist to authoritative Cloud RTDB so new password works across ALL phones & devices
     await saveCloudUserServer({
       uid,
       name: displayName,
       email,
       role,
-      password: newPassword,
+      password: hashedPassword,
       provider: 'sql'
     });
 
     otpStore.delete(email);
     await deleteCloudOtpServer(email);
 
+    const p = getPool();
+    const staffCtx = await resolveStaffContext(p, email);
+    const finalUser = {
+      uid,
+      name: displayName,
+      email,
+      role,
+      memberId: staffCtx.memberId || null,
+      financeRole: staffCtx.financeRole || (role === 'admin' ? 'admin' : null),
+      provider: 'sql'
+    };
+
     return sendJson(res, 200, {
       success: true,
       message: 'Password updated successfully',
-      user: {
-        uid,
-        name: displayName,
-        email: email,
-        role: role,
-        provider: 'sql'
-      },
-      token: signAuthToken({
-        uid,
-        name: displayName,
-        email: email,
-        role: role,
-        provider: 'sql'
-      })
+      user: finalUser,
+      token: signAuthToken(finalUser)
     });
   } catch (err) {
     return sendJson(res, 500, { success: false, message: err.message });
   }
 }
 
-// Student Account Activation Handler
+// Student Account Activation Handler (requires OTP verification OR unactivated initial setup)
 async function handleActivateAccount(req, res) {
   try {
     const body = await parseBody(req);
@@ -983,13 +1125,16 @@ async function handleActivateAccount(req, res) {
     const email = (body.email || '').toLowerCase().trim();
     const password = (body.password || '').trim();
 
-    if (!email || !password) {
-      return sendJson(res, 400, { success: false, message: 'Email and new password are required' });
+    if (!email || password.length < 6) {
+      return sendJson(res, 400, {
+        success: false,
+        message: 'Valid email and password (min 6 characters) are required.'
+      });
     }
 
     const p = getPool();
     const [students] = await p.query(
-      'SELECT student_id, name, email FROM students WHERE LOWER(email) = ? OR student_id = ? LIMIT 1',
+      'SELECT student_id, name, email FROM students WHERE LOWER(TRIM(email)) = ? OR student_id = ? LIMIT 1',
       [email, studentId || email]
     );
 
@@ -1000,33 +1145,44 @@ async function handleActivateAccount(req, res) {
       });
     }
 
+    const [existingUsers] = await p.query(
+      'SELECT uid, password, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+      [email]
+    );
+    const hasExistingPassword = Array.isArray(existingUsers) && existingUsers.length > 0 && Boolean(existingUsers[0].password);
+    const hasVerifiedReset = body.verifiedToken && verifySignedVerifiedToken(email, body.verifiedToken);
+
+    if (hasExistingPassword && !hasVerifiedReset) {
+      return sendJson(res, 403, {
+        success: false,
+        message: 'Account already activated. Use Sign In or Forgot Password OTP verification to reset.'
+      });
+    }
+
     const st = students[0];
     const uid = st.student_id || generateUniqueId('usr');
+    const hashed = hashPassword(password);
 
     await p.query(
       `INSERT INTO users (uid, name, email, password, role, provider)
-       VALUES (?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, 'student', 'sql')
        ON DUPLICATE KEY UPDATE password = VALUES(password), name = VALUES(name)`,
-      [uid, st.name, email, password, 'student', 'sql']
+      [uid, st.name, email, hashed]
     );
+
+    const userObj = {
+      uid,
+      name: st.name,
+      email,
+      role: 'student',
+      provider: 'sql'
+    };
 
     return sendJson(res, 200, {
       success: true,
       message: 'Student account activated successfully! You can now access your Student Dashboard.',
-      user: {
-        uid,
-        name: st.name,
-        email,
-        role: 'student',
-        provider: 'sql'
-      },
-      token: signAuthToken({
-        uid,
-        name: st.name,
-        email,
-        role: 'student',
-        provider: 'sql'
-      })
+      user: userObj,
+      token: signAuthToken(userObj)
     });
   } catch (err) {
     console.error('[SERVER] Activate account error:', err);
@@ -1034,16 +1190,22 @@ async function handleActivateAccount(req, res) {
   }
 }
 
-// Send Email 2FA Passcode Handler
+// Send Email 2FA Passcode Handler (REQUIRES valid pre2faToken from primary auth)
 async function handleSend2faEmail(req, res) {
   try {
     const body = await parseBody(req);
-    const email = (body.email || '').toLowerCase().trim();
-    if (!email) {
-      return sendJson(res, 400, { success: false, error: 'Email is required' });
+    const preAuth = verifyPre2faToken(body.pre2faToken);
+    if (!preAuth) {
+      return sendJson(res, 401, {
+        success: false,
+        error: 'Valid pre-authentication session is required before sending a 2FA code.'
+      });
     }
+    const email = preAuth.email.toLowerCase().trim();
     const code = Math.floor(100000 + Math.random() * 900000).toString();
-    emailPasscodes.set(email, { code, expires: Date.now() + 5 * 60 * 1000 });
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+    emailPasscodes.set(email, { code, expires: expiresAt });
+    await saveCloudOtpServer(`2fa_${email}`, code, expiresAt);
 
     const html = buildOtpHtmlEmail({
       otp: code,
@@ -1067,7 +1229,7 @@ async function handleSend2faEmail(req, res) {
   }
 }
 
-// Certificate & Student Verification Handler
+// Certificate & Student Verification Handler (Public — strictly PII-minimized)
 async function handleVerify(req, res, customPath) {
   try {
     const rawPath = customPath || (req.url || '/').split('?')[0];
@@ -1079,7 +1241,13 @@ async function handleVerify(req, res, customPath) {
     try {
       const p = getPool();
       const [rows] = await p.query(
-        `SELECT * FROM students WHERE student_id = ? OR cert_id = ? OR offer_no = ? OR email = ? OR LOWER(name) = LOWER(?) ORDER BY id ASC LIMIT 1`,
+        `SELECT student_id, register_number, name, college, degree, grad_year,
+                course, domain, project, start_date, end_date, internship_duration,
+                status, internship_status, mentor, cert_id, offer_no,
+                attendance_cert_id, issue_date, created_at, cert_hold, tools, area
+         FROM students
+         WHERE student_id = ? OR cert_id = ? OR offer_no = ? OR attendance_cert_id = ? OR register_number = ?
+         ORDER BY id ASC LIMIT 1`,
         [query, query, query, query, query]
       );
 
@@ -1101,27 +1269,23 @@ async function handleVerify(req, res, customPath) {
           student: {
             id: r.student_id,
             studentId: r.student_id,
+            registerNumber: r.register_number || null,
             name: r.name,
-            email: r.email,
-            phone: r.phone,
             college: r.college,
             degree: r.degree,
             gradYear: r.grad_year,
             course: r.course || r.domain,
             domain: r.domain || r.course,
+            project: r.project || null,
             startDate: r.start_date || '2026-10-25',
             endDate: r.end_date || r.issue_date || '2027-01-25',
             duration: r.internship_duration || '3 Months',
             status: r.status,
             internshipStatus: r.internship_status || 'Active Industrial Track',
-            paymentStatus: r.payment_status,
             mentor: r.mentor || 'Karthik Ramanathan (AI & Web Lead)',
-            attendance: Number(r.attendance) || 98,
-            score: Number(r.score) || 95,
-            feePaid: r.fee_paid || 'â‚¹0',
-            feeTotal: r.fee_total || 'â‚¹700',
             certId: r.cert_id,
             offerNo: r.offer_no,
+            attendanceCertId: r.attendance_cert_id,
             joiningDate: r.start_date,
             completionDate: r.end_date || r.issue_date,
             issueDate: r.issue_date || '2026-10-25',
@@ -1190,8 +1354,10 @@ async function handleVerify(req, res, customPath) {
 // REGISTRATIONS CRUD
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handleRegistrationsGet(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
     const [rows] = await p.query('SELECT * FROM registrations ORDER BY id DESC');
     return sendJson(res, 200, { success: true, registrations: rows });
   } catch (err) {
@@ -1204,23 +1370,122 @@ async function handleRegistrationsPost(req, res) {
     const d = await parseBody(req);
     const regId = d.regId || generateUniqueId('REG');
     const studentId = d.studentId || generateUniqueId('STD');
-    const normDomain = normalizeDomain(d.domain || d.courseInterest || d.course_interest || d.course);
-    const normCol = normalizeCollege(d.college);
+    const qrId = d.qrId ? String(d.qrId).trim() : null;
     const cleanEmail = (d.email || '').toLowerCase().trim();
-    const cleanName = (d.studentName || d.name || '').trim();
+    const cleanName = (d.studentName || d.name || d.fullName || '').trim();
+    if (!cleanName || !cleanEmail) {
+      return sendJson(res, 400, { success: false, error: 'Name and email are required.' });
+    }
+
     const p = getPool();
+    const hasAuthHeader = Boolean(req.headers && (req.headers.authorization || req.headers.Authorization));
+    const callerAuth = hasAuthHeader
+      ? await authenticateWithDb(req, p, { requireAdmin: true })
+      : { ok: false };
+    const isAdminCaller = Boolean(callerAuth && callerAuth.ok);
+
+    // Security check: inspect existing user account before mutating any records
+    const [existingUsers] = await p.query(
+      'SELECT id, uid, name, email, role, password, provider FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+      [cleanEmail]
+    );
+    const existingUser = Array.isArray(existingUsers) && existingUsers.length > 0 ? existingUsers[0] : null;
+    if (existingUser) {
+      const existingRole = String(existingUser.role || '').toLowerCase();
+      if (existingRole !== 'student') {
+        return sendJson(res, 409, {
+          success: false,
+          error: 'An internal company account already exists for this email. Student registration cannot use company accounts.'
+        });
+      }
+      if (!isAdminCaller && (existingUser.password || String(existingUser.provider || '').toLowerCase() === 'google')) {
+        return sendJson(res, 409, {
+          success: false,
+          error: 'An activated student account already exists for this email. Please sign in to the Student Portal.'
+        });
+      }
+    }
+
+    let authoritativeCampaign = null;
+    if (qrId) {
+      const [campRows] = await p.query(`SELECT * FROM qr_campaigns WHERE id = ? LIMIT 1`, [qrId]);
+      if (Array.isArray(campRows) && campRows.length > 0) {
+        authoritativeCampaign = campRows[0];
+        if (!authoritativeCampaign.active) {
+          return sendJson(res, 410, {
+            success: false,
+            error: 'This QR registration link is paused or closed.'
+          });
+        }
+      }
+      const [dupSub] = await p.query(
+        `SELECT id FROM qr_submissions WHERE qr_id = ? AND LOWER(TRIM(email)) = ? LIMIT 1`,
+        [qrId, cleanEmail]
+      );
+      if (Array.isArray(dupSub) && dupSub.length > 0) {
+        return sendJson(res, 409, {
+          success: false,
+          error: 'An application with this email has already been submitted for this QR campaign.'
+        });
+      }
+    }
+
+    // Preserve exact submitted values so ERP, offer letters, and certificates stay consistent
+    const normDomain = String(d.domain || d.courseInterest || d.course_interest || d.course || '').trim();
+    const normCol = authoritativeCampaign
+      ? String(d.college || authoritativeCampaign.college_name || '').trim()
+      : String(d.college || '').trim();
+    const academicBatch = String(d.academicBatch || d.batch || '').trim();
+    const batchYearMatch = academicBatch.match(/\b(20\d{2})\b/);
+    const derivedGradYear = batchYearMatch ? batchYearMatch[1] : '';
+    const gradYearVal = String(d.gradYear || '').trim() || derivedGradYear || '2027';
+
+    // Security & Financial Rule: when qr_campaigns row exists, use ONLY authoritative campaign amount_paise.
+    // Never accept client-supplied feePaid or negative amounts.
+    let assignedFeePaise = null;
+    if (authoritativeCampaign) {
+      assignedFeePaise =
+        authoritativeCampaign.amount_paise !== null && authoritativeCampaign.amount_paise !== undefined
+          ? Number(authoritativeCampaign.amount_paise)
+          : null;
+    } else if (d.amount !== undefined && d.amount !== null && String(d.amount).trim() !== '') {
+      assignedFeePaise = parseOptionalRupeesToPaise(d.amount);
+    }
+
+    const feePaidVal = '₹0';
+    const feeTotalVal =
+      assignedFeePaise !== null ? formatPaiseToInr(assignedFeePaise) : 'To Be Decided by Admin';
+    const paymentStatusVal = derivePaymentStatus({
+      assignedFeePaise,
+      paidAmountPaise: 0,
+      feeWaived: false
+    });
+
+    const startDateVal = d.startDate || (authoritativeCampaign && authoritativeCampaign.start_date) || '2026-10-25';
+    const endDateVal = d.endDate || (authoritativeCampaign && authoritativeCampaign.end_date) || '2027-01-25';
+    const issueDateVal = d.issueDate || endDateVal || startDateVal || '2026-10-25';
+    const durationVal = d.duration || d.internshipDuration || (authoritativeCampaign && authoritativeCampaign.duration) || '3 Months';
+    const attendanceVal = d.attendance !== undefined ? Number(d.attendance) : (d.attendancePct !== undefined ? Number(d.attendancePct) : 100);
+
+    // Check duplicate email against existing students before writing registrations/students
+    const [existingStu] = await p.query(
+      `SELECT student_id FROM students WHERE LOWER(TRIM(email)) = ? LIMIT 1`,
+      [cleanEmail]
+    );
+    const hasExistingStudent = Array.isArray(existingStu) && existingStu.length > 0;
+    if (hasExistingStudent && !isAdminCaller && !authoritativeCampaign) {
+      return sendJson(res, 409, {
+        success: false,
+        error: 'A registration with this email already exists. Contact administration if you need to update your details.'
+      });
+    }
 
     // 1. Insert into registrations
     await p.query(
       `INSERT INTO registrations (
         reg_id, student_name, email, phone, college, degree,
         grad_year, course_interest, domain, mode, step_status, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        student_name=VALUES(student_name), phone=VALUES(phone),
-        college=VALUES(college), degree=VALUES(degree), grad_year=VALUES(grad_year),
-        course_interest=VALUES(course_interest), domain=VALUES(domain),
-        mode=VALUES(mode), step_status=VALUES(step_status), notes=VALUES(notes)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         regId,
         cleanName,
@@ -1228,84 +1493,184 @@ async function handleRegistrationsPost(req, res) {
         d.phone || '',
         normCol,
         d.degree || 'B.Tech Information Technology',
-        d.gradYear || '2027',
+        gradYearVal,
         normDomain,
         normDomain,
         d.mode || 'Industrial Hybrid',
         d.stepStatus || d.step_status || 'Submitted (Step 4/4)',
-        d.notes || 'Enrolled from public website'
+        d.notes || (qrId ? `Registered via QR campaign ${qrId}` : 'Enrolled from public website')
       ]
     );
 
-    // 2. Automatically create/upsert student record in students table
+    // 2. Automatically create student record preserving existing paid/assigned fees on duplicate
     const certId = d.certId || generateUniqueId('ATD-INT-2026');
     const offerNo = d.offerNo || generateUniqueId('ATD-OFL-2026');
     const attendanceCertId = d.attendanceCertId || generateUniqueId('ATD-ATT-2026');
-    await p.query(
-      `INSERT INTO students (
-        student_id, name, email, phone, college, degree, grad_year,
-        course, domain, start_date, batch, status, internship_status,
-        internship_duration, mentor, attendance, score, fee_paid,
-        fee_total, payment_status, cert_id, offer_no, attendance_cert_id, issue_date,
-        cert_generated, sent_to_administration, tools, area
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        name=VALUES(name), phone=VALUES(phone), college=VALUES(college)`,
-      [
-        studentId,
-        cleanName,
-        cleanEmail,
-        d.phone || '',
-        normCol,
-        d.degree || 'B.Tech Information Technology',
-        d.gradYear || '2027',
-        normDomain,
-        normDomain,
-        d.startDate || '2026-10-25',
-        '2026-WEB',
-        'Registered',
-        'Registered Industrial Track',
-        d.duration || '3 Months',
-        'Karthik Ramanathan (AI & Web Lead)',
-        100,
-        95,
-        'â‚¹0',
-        'To Be Decided by Admin',
-        'Pending Admin Decision',
-        certId,
-        offerNo,
-        attendanceCertId,
-        '2026-10-25',
-        0,
-        1,
-        JSON.stringify(['React', 'Node.js', 'Express', 'MongoDB']),
-        JSON.stringify(['Full Stack', 'Web Development'])
-      ]
-    );
+    const enrolledDateVal = formatIstDate();
 
-    // 3. Automatically create active login in users table if not existing
+    const resolvedStudentId = hasExistingStudent ? existingStu[0].student_id : studentId;
+    const resolvedBatchVal =
+      academicBatch ||
+      (authoritativeCampaign && authoritativeCampaign.label) ||
+      normCol ||
+      'Unassigned Batch';
+
+    if (!hasExistingStudent) {
+      await p.query(
+        `INSERT INTO students (
+          student_id, register_number, name, email, phone, college, degree, department,
+          grad_year, academic_batch, gender, course, domain, mode, start_date, end_date, batch,
+          qr_campaign_id, status, internship_status, internship_duration, mentor, attendance, score,
+          enrolled_date, fee_paid, fee_total, assigned_fee_paise, paid_amount_paise,
+          legacy_opening_paid_paise, fee_waived, fee_version, fee_backfilled, payment_status,
+          cert_id, offer_no, attendance_cert_id, issue_date, cert_generated, sent_to_administration, tools, area
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          resolvedStudentId,
+          d.registerNo || d.registerNumber || null,
+          cleanName,
+          cleanEmail,
+          d.phone || '',
+          normCol,
+          d.degree || 'B.Tech Information Technology',
+          d.department || null,
+          gradYearVal,
+          academicBatch || null,
+          d.gender || null,
+          normDomain,
+          normDomain,
+          d.mode || 'Industrial Hybrid',
+          startDateVal,
+          endDateVal,
+          resolvedBatchVal,
+          qrId,
+          'Registered',
+          'Registered Industrial Track',
+          durationVal,
+          'Karthik Ramanathan (AI & Web Lead)',
+          Number.isFinite(attendanceVal) ? attendanceVal : 100,
+          95,
+          enrolledDateVal,
+          feePaidVal,
+          feeTotalVal,
+          assignedFeePaise,
+          paymentStatusVal,
+          certId,
+          offerNo,
+          attendanceCertId,
+          issueDateVal,
+          0,
+          1,
+          JSON.stringify(['React', 'Node.js', 'Express', 'MongoDB']),
+          JSON.stringify(['Full Stack', 'Web Development'])
+        ]
+      );
+    } else if (isAdminCaller) {
+      // Only authenticated admin/staff requests may update an existing student profile via registrations
+      await p.query(
+        `UPDATE students
+         SET name = ?, phone = COALESCE(NULLIF(?, ''), phone), college = ?,
+             degree = COALESCE(NULLIF(?, ''), degree), department = COALESCE(NULLIF(?, ''), department),
+             register_number = COALESCE(NULLIF(?, ''), register_number),
+             academic_batch = COALESCE(NULLIF(?, ''), academic_batch),
+             batch = COALESCE(NULLIF(?, ''), batch),
+             course = ?, domain = ?, start_date = ?, end_date = ?,
+             internship_duration = ?, issue_date = ?,
+             qr_campaign_id = COALESCE(qr_campaign_id, ?),
+             assigned_fee_paise = CASE WHEN assigned_fee_paise IS NULL AND fee_waived = 0 THEN ? ELSE assigned_fee_paise END,
+             fee_total = CASE WHEN assigned_fee_paise IS NULL AND fee_waived = 0 AND ? IS NOT NULL THEN ? ELSE fee_total END
+         WHERE student_id = ?`,
+        [
+          cleanName,
+          d.phone || '',
+          normCol,
+          d.degree || '',
+          d.department || '',
+          d.registerNo || d.registerNumber || '',
+          academicBatch || '',
+          academicBatch || (authoritativeCampaign && authoritativeCampaign.label) || '',
+          normDomain,
+          normDomain,
+          startDateVal,
+          endDateVal,
+          durationVal,
+          issueDateVal,
+          qrId,
+          assignedFeePaise,
+          assignedFeePaise,
+          assignedFeePaise !== null ? formatPaiseToInr(assignedFeePaise) : null,
+          resolvedStudentId
+        ]
+      );
+    }
+
+    // 3. Record linked QR submission if campaign exists in MySQL
+    if (qrId && authoritativeCampaign) {
+      const subId = d.submissionId || generateUniqueId('QRSUB');
+      await p.query(
+        `INSERT INTO qr_submissions (
+          id, qr_id, full_name, gender, email, country_code, phone, college_name,
+          degree, department, register_no, academic_batch, domain, mode, start_date, end_date,
+          duration, attendance_pct, amount_paise, student_id, imported, offer_no, submitted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        [
+          subId,
+          qrId,
+          cleanName,
+          d.gender || null,
+          cleanEmail,
+          d.countryCode || '+91',
+          d.phone || '',
+          normCol,
+          d.degree || null,
+          d.department || null,
+          d.registerNo || d.registerNumber || null,
+          academicBatch || null,
+          normDomain,
+          d.mode || 'Industrial Hybrid',
+          startDateVal,
+          endDateVal,
+          durationVal,
+          Number.isFinite(attendanceVal) ? attendanceVal : 100,
+          assignedFeePaise,
+          resolvedStudentId,
+          offerNo,
+          new Date().toISOString()
+        ]
+      );
+      await p.query(
+        `UPDATE qr_campaigns SET submission_count = submission_count + 1 WHERE id = ?`,
+        [qrId]
+      );
+    }
+
+    // 4. Create unactivated student user row WITHOUT issuing session tokens from public registration
     let userRecord = null;
-    if (cleanEmail) {
-      const [existingUsers] = await p.query('SELECT id, uid, name, email, role FROM users WHERE LOWER(email) = ? LIMIT 1', [cleanEmail]);
-      if (Array.isArray(existingUsers) && existingUsers.length > 0) {
-        userRecord = existingUsers[0];
-      } else {
-        const uid = generateUniqueId('usr');
-        await p.query(
-          'INSERT INTO users (uid, name, email, password, role, provider) VALUES (?, ?, ?, ?, ?, ?)',
-          [uid, cleanName, cleanEmail, 'student123', 'student', 'sql']
-        );
-        userRecord = { uid, name: cleanName, email: cleanEmail, role: 'student', provider: 'sql' };
-      }
+    if (existingUser) {
+      userRecord = {
+        id: existingUser.id,
+        uid: existingUser.uid,
+        name: existingUser.name,
+        email: existingUser.email,
+        role: 'student'
+      };
+    } else {
+      const uid = resolvedStudentId;
+      await p.query(
+        'INSERT INTO users (uid, name, email, password, role, provider) VALUES (?, ?, ?, NULL, ?, ?)',
+        [uid, cleanName, cleanEmail, 'student', 'sql']
+      );
+      userRecord = { uid, name: cleanName, email: cleanEmail, role: 'student', provider: 'sql' };
     }
 
     return sendJson(res, 200, {
       success: true,
       regId,
-      studentId,
-      message: 'Registration and student account created successfully',
-      user: userRecord,
-      token: signAuthToken(userRecord)
+      studentId: resolvedStudentId,
+      assignedFeePaise,
+      paymentStatus: paymentStatusVal,
+      message: 'Registration and student record created successfully',
+      user: userRecord
     });
   } catch (err) {
     console.error('[SERVER] Registration insert error:', err);
@@ -1314,9 +1679,11 @@ async function handleRegistrationsPost(req, res) {
 }
 
 async function handleRegistrationsPut(req, res, regId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
-    const p = getPool();
     const setClauses = [];
     const params = [];
 
@@ -1338,7 +1705,6 @@ async function handleRegistrationsPut(req, res, regId) {
     params.push(regId, regId);
     await p.query(`UPDATE registrations SET ${setClauses.join(', ')} WHERE reg_id = ? OR CAST(id AS CHAR) = ?`, params);
 
-    // If step_status updated to Approved, also update student status in students table
     const statusVal = d.stepStatus || d.step_status;
     if (statusVal && statusVal.toLowerCase().includes('approv')) {
       await p.query('UPDATE students SET status = ? WHERE student_id = ? OR CAST(id AS CHAR) = ?', ['Active', regId, regId]);
@@ -1352,8 +1718,10 @@ async function handleRegistrationsPut(req, res, regId) {
 }
 
 async function handleRegistrationsDelete(req, res, regId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
     await p.query('DELETE FROM registrations WHERE reg_id = ? OR CAST(id AS CHAR) = ?', [regId, regId]);
     return sendJson(res, 200, { success: true, regId, message: 'Registration deleted successfully' });
   } catch (err) {
@@ -1362,13 +1730,28 @@ async function handleRegistrationsDelete(req, res, regId) {
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// STUDENTS CRUD
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// STUDENTS CRUD (Authenticated & Role-Scoped; Ledger Protected)
+// ─────────────────────────────────────────────────────────────────────────────
 async function handleStudentsGet(req, res) {
+  const auth = authenticateUser(req);
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const p = getPool();
-    const [rows] = await p.query('SELECT * FROM students ORDER BY id ASC');
+    const staffCtx = await resolveStaffContext(p, auth.user.email);
+    if (staffCtx.found && !staffCtx.active) {
+      return sendJson(res, 403, { success: false, error: 'Account is inactive or disabled.' });
+    }
+    const isPrivileged = isAdminIdentity(auth.user.email, auth.user.role) || staffCtx.found;
+    if (isPrivileged) {
+      const [rows] = await p.query('SELECT * FROM students ORDER BY id ASC');
+      return sendJson(res, 200, { success: true, students: rows });
+    }
+    // Students can only view their own record
+    const [rows] = await p.query(
+      'SELECT * FROM students WHERE LOWER(TRIM(email)) = ? OR student_id = ? ORDER BY id ASC',
+      [auth.user.email, auth.user.uid]
+    );
     return sendJson(res, 200, { success: true, students: rows });
   } catch (err) {
     return sendJson(res, 500, { success: false, error: err.message });
@@ -1376,62 +1759,91 @@ async function handleStudentsGet(req, res) {
 }
 
 async function handleStudentsPost(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
     const studentId = d.studentId || d.id || generateUniqueId('STD');
-    const normDomain = normalizeDomain(d.domain || d.course);
-    const normCol = normalizeCollege(d.college);
+    const normDomain = String(d.domain || d.course || '').trim();
+    const normCol = String(d.college || '').trim();
     const certId = d.certId || generateUniqueId('ATD-INT-2026');
     const offerNo = d.offerNo || generateUniqueId('ATD-OFL-2026');
     const attendanceCertId = d.attendanceCertId || generateUniqueId('ATD-ATT-2026');
-    const p = getPool();
 
+    const initialAssignedPaise =
+      d.assignedFeePaise !== undefined && d.assignedFeePaise !== null
+        ? Number(d.assignedFeePaise)
+        : parseOptionalRupeesToPaise(d.feeTotal);
+    const feeTotalLabel =
+      initialAssignedPaise === null ? 'To Be Decided by Admin' : formatPaiseToInr(initialAssignedPaise);
+    const initialPaymentStatus = derivePaymentStatus({
+      assignedFeePaise: initialAssignedPaise,
+      paidAmountPaise: 0,
+      feeWaived: Boolean(d.feeWaived),
+    });
+
+    // Note: ON DUPLICATE KEY UPDATE intentionally leaves assigned_fee_paise, paid_amount_paise,
+    // fee_paid, fee_total, payment_status, fee_waived untouched so sync/profile updates
+    // NEVER clobber recorded transactions!
     await p.query(
       `INSERT INTO students (
-        student_id, name, email, phone, college, degree, grad_year,
-        course, domain, start_date, end_date, batch, status, internship_status,
-        internship_duration, mentor, attendance, score, fee_paid,
-        fee_total, payment_status, cert_id, offer_no, attendance_cert_id, issue_date,
-        cert_generated, sent_to_administration, tools, area, cert_hold
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        student_id, register_number, name, email, phone, college, degree, department,
+        grad_year, academic_batch, gender, course, domain, mode, start_date, end_date,
+        batch, qr_campaign_id, status, internship_status, internship_duration, mentor,
+        attendance, score, enrolled_date, fee_paid, fee_total, assigned_fee_paise,
+        paid_amount_paise, legacy_opening_paid_paise, fee_waived, fee_version, fee_backfilled,
+        payment_status, cert_id, offer_no, attendance_cert_id, issue_date, cert_generated,
+        sent_to_administration, tools, area, cert_hold
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '₹0', ?, ?, 0, 0, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
+        register_number=COALESCE(VALUES(register_number), register_number),
         name=VALUES(name), email=VALUES(email), phone=VALUES(phone),
-        college=VALUES(college), degree=VALUES(degree), grad_year=VALUES(grad_year),
-        course=VALUES(course), domain=VALUES(domain), start_date=VALUES(start_date),
-        end_date=VALUES(end_date), status=VALUES(status), internship_status=VALUES(internship_status),
+        college=VALUES(college), degree=VALUES(degree), department=COALESCE(VALUES(department), department),
+        grad_year=VALUES(grad_year), academic_batch=COALESCE(VALUES(academic_batch), academic_batch),
+        gender=COALESCE(VALUES(gender), gender), course=VALUES(course), domain=VALUES(domain),
+        mode=COALESCE(VALUES(mode), mode), start_date=VALUES(start_date), end_date=VALUES(end_date),
+        status=VALUES(status), internship_status=VALUES(internship_status),
         internship_duration=VALUES(internship_duration), mentor=VALUES(mentor),
-        attendance=VALUES(attendance), score=VALUES(score), fee_paid=VALUES(fee_paid),
-        fee_total=VALUES(fee_total), payment_status=VALUES(payment_status),
+        attendance=VALUES(attendance), score=VALUES(score),
         cert_id=VALUES(cert_id), offer_no=VALUES(offer_no),
         attendance_cert_id=VALUES(attendance_cert_id), issue_date=VALUES(issue_date),
         cert_generated=VALUES(cert_generated), sent_to_administration=VALUES(sent_to_administration),
         tools=VALUES(tools), area=VALUES(area), cert_hold=VALUES(cert_hold)`,
       [
         studentId,
+        d.registerNumber || d.registerNo || null,
         d.name || '',
         (d.email || '').toLowerCase().trim(),
         d.phone || '',
         normCol,
         d.degree || 'B.Tech Information Technology',
+        d.department || null,
         d.gradYear || '2027',
+        d.academicBatch || null,
+        d.gender || null,
         normDomain,
         normDomain,
+        d.mode || 'Industrial Hybrid',
         d.startDate || '2026-10-25',
         d.endDate || '2027-01-25',
         d.batch || '2026-MEC',
+        d.qrCampaignId || null,
         d.status || 'Active',
         d.internshipStatus || 'Active Industrial Track',
         d.duration || d.internshipDuration || '3 Months',
         d.mentor || 'Karthik Ramanathan (AI & Web Lead)',
-        Number(d.attendance) || 95,
-        Number(d.score) || 95,
-        d.feePaid || 'â‚¹0',
-        d.feeTotal || 'To Be Decided by Admin',
-        d.paymentStatus || 'Pending Admin Decision',
+        d.attendance !== undefined ? Number(d.attendance) : 100,
+        d.score !== undefined ? Number(d.score) : 95,
+        d.enrolledDate || formatIstDate(),
+        feeTotalLabel,
+        initialAssignedPaise,
+        d.feeWaived ? 1 : 0,
+        initialPaymentStatus,
         certId,
         offerNo,
         attendanceCertId,
-        d.issueDate || '2026-10-25',
+        d.issueDate || d.endDate || d.startDate || '2026-10-25',
         d.certGenerated ? 1 : 0,
         d.sentToAdministration !== undefined ? (d.sentToAdministration ? 1 : 0) : 1,
         JSON.stringify(d.tools || ['React', 'Node.js', 'Express', 'MongoDB']),
@@ -1440,14 +1852,13 @@ async function handleStudentsPost(req, res) {
       ]
     );
 
-    // Also ensure linked user account exists
     const cleanEmail = (d.email || '').toLowerCase().trim();
     if (cleanEmail) {
-      const [u] = await p.query('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1', [cleanEmail]);
+      const [u] = await p.query('SELECT id FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1', [cleanEmail]);
       if (!Array.isArray(u) || u.length === 0) {
         await p.query(
-          'INSERT INTO users (uid, name, email, password, role, provider) VALUES (?, ?, ?, ?, ?, ?)',
-          [studentId, d.name || 'Student', cleanEmail, 'student123', 'student', 'sql']
+          'INSERT INTO users (uid, name, email, password, role, provider) VALUES (?, ?, ?, NULL, ?, ?)',
+          [studentId, d.name || 'Student', cleanEmail, 'student', 'sql']
         );
       }
     }
@@ -1459,47 +1870,76 @@ async function handleStudentsPost(req, res) {
   }
 }
 
+function buildStudentUpdateClauses(d) {
+  const setClauses = [];
+  const params = [];
+
+  if (d.name !== undefined) { setClauses.push('name = ?'); params.push(d.name); }
+  if (d.registerNumber !== undefined || d.registerNo !== undefined) {
+    setClauses.push('register_number = ?');
+    params.push(d.registerNumber !== undefined ? d.registerNumber : d.registerNo);
+  }
+  if (d.email !== undefined) { setClauses.push('email = ?'); params.push(String(d.email).toLowerCase().trim()); }
+  if (d.phone !== undefined) { setClauses.push('phone = ?'); params.push(d.phone); }
+  if (d.college !== undefined) { setClauses.push('college = ?'); params.push(String(d.college).trim()); }
+  if (d.degree !== undefined) { setClauses.push('degree = ?'); params.push(d.degree); }
+  if (d.department !== undefined) { setClauses.push('department = ?'); params.push(d.department); }
+  if (d.gradYear !== undefined) { setClauses.push('grad_year = ?'); params.push(d.gradYear); }
+  if (d.academicBatch !== undefined) { setClauses.push('academic_batch = ?'); params.push(d.academicBatch); }
+  if (d.gender !== undefined) { setClauses.push('gender = ?'); params.push(d.gender); }
+  if (d.mode !== undefined) { setClauses.push('mode = ?'); params.push(d.mode); }
+  if (d.batch !== undefined) { setClauses.push('batch = ?'); params.push(d.batch); }
+  if (d.course !== undefined || d.domain !== undefined) {
+    const dom = String(d.domain || d.course || '').trim();
+    setClauses.push('course = ?', 'domain = ?');
+    params.push(dom, dom);
+  }
+  if (d.project !== undefined || d.projectTitle !== undefined) {
+    const proj = String(d.project !== undefined ? d.project : d.projectTitle || '').trim();
+    setClauses.push('project = ?');
+    params.push(proj || null);
+  }
+  if (d.projectCompletionStatus !== undefined) {
+    setClauses.push('project_completion_status = ?');
+    params.push(d.projectCompletionStatus);
+  }
+  if (d.projectCompletionDate !== undefined) {
+    setClauses.push('project_completion_date = ?');
+    params.push(d.projectCompletionDate);
+  }
+  if (d.startDate !== undefined) { setClauses.push('start_date = ?'); params.push(d.startDate); }
+  if (d.endDate !== undefined) { setClauses.push('end_date = ?'); params.push(d.endDate); }
+  if (d.certHold !== undefined) { setClauses.push('cert_hold = ?'); params.push(d.certHold ? 1 : 0); }
+  if (d.status !== undefined) { setClauses.push('status = ?'); params.push(d.status); }
+  if (d.internshipStatus !== undefined) { setClauses.push('internship_status = ?'); params.push(d.internshipStatus); }
+  if (d.duration !== undefined || d.internshipDuration !== undefined) {
+    setClauses.push('internship_duration = ?');
+    params.push(d.duration || d.internshipDuration);
+  }
+  if (d.mentor !== undefined) { setClauses.push('mentor = ?'); params.push(d.mentor); }
+  if (d.attendance !== undefined) { setClauses.push('attendance = ?'); params.push(Number(d.attendance) || 0); }
+  if (d.score !== undefined) { setClauses.push('score = ?'); params.push(Number(d.score) || 0); }
+  // Intentionally ignore direct non-transactional overwrites of fee_paid / fee_total / payment_status:
+  // financial state must be modified exclusively through /api/finance/* transactional endpoints.
+  if (d.certId !== undefined) { setClauses.push('cert_id = ?'); params.push(d.certId); }
+  if (d.offerNo !== undefined) { setClauses.push('offer_no = ?'); params.push(d.offerNo); }
+  if (d.attendanceCertId !== undefined) { setClauses.push('attendance_cert_id = ?'); params.push(d.attendanceCertId); }
+  if (d.issueDate !== undefined) { setClauses.push('issue_date = ?'); params.push(d.issueDate); }
+  if (d.certGenerated !== undefined) { setClauses.push('cert_generated = ?'); params.push(d.certGenerated ? 1 : 0); }
+  if (d.sentToAdministration !== undefined) { setClauses.push('sent_to_administration = ?'); params.push(d.sentToAdministration ? 1 : 0); }
+  if (d.tools !== undefined) { setClauses.push('tools = ?'); params.push(JSON.stringify(d.tools)); }
+  if (d.area !== undefined) { setClauses.push('area = ?'); params.push(JSON.stringify(d.area)); }
+
+  return { setClauses, params };
+}
+
 async function handleStudentsPut(req, res, studentId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
-    const p = getPool();
-    const setClauses = [];
-    const params = [];
-
-    if (d.name !== undefined) { setClauses.push('name = ?'); params.push(d.name); }
-    if (d.email !== undefined) { setClauses.push('email = ?'); params.push(d.email.toLowerCase().trim()); }
-    if (d.phone !== undefined) { setClauses.push('phone = ?'); params.push(d.phone); }
-    if (d.college !== undefined) { setClauses.push('college = ?'); params.push(normalizeCollege(d.college)); }
-    if (d.degree !== undefined) { setClauses.push('degree = ?'); params.push(d.degree); }
-    if (d.gradYear !== undefined) { setClauses.push('grad_year = ?'); params.push(d.gradYear); }
-    if (d.course !== undefined || d.domain !== undefined) {
-      const dom = normalizeDomain(d.domain || d.course);
-      setClauses.push('course = ?', 'domain = ?');
-      params.push(dom, dom);
-    }
-    if (d.startDate !== undefined) { setClauses.push('start_date = ?'); params.push(d.startDate); }
-    if (d.endDate !== undefined) { setClauses.push('end_date = ?'); params.push(d.endDate); }
-    if (d.certHold !== undefined) { setClauses.push('cert_hold = ?'); params.push(d.certHold ? 1 : 0); }
-    if (d.status !== undefined) { setClauses.push('status = ?'); params.push(d.status); }
-    if (d.internshipStatus !== undefined) { setClauses.push('internship_status = ?'); params.push(d.internshipStatus); }
-    if (d.duration !== undefined || d.internshipDuration !== undefined) {
-      setClauses.push('internship_duration = ?');
-      params.push(d.duration || d.internshipDuration);
-    }
-    if (d.mentor !== undefined) { setClauses.push('mentor = ?'); params.push(d.mentor); }
-    if (d.attendance !== undefined) { setClauses.push('attendance = ?'); params.push(Number(d.attendance) || 0); }
-    if (d.score !== undefined) { setClauses.push('score = ?'); params.push(Number(d.score) || 0); }
-    if (d.feePaid !== undefined) { setClauses.push('fee_paid = ?'); params.push(d.feePaid); }
-    if (d.feeTotal !== undefined) { setClauses.push('fee_total = ?'); params.push(d.feeTotal); }
-    if (d.paymentStatus !== undefined) { setClauses.push('payment_status = ?'); params.push(d.paymentStatus); }
-    if (d.certId !== undefined) { setClauses.push('cert_id = ?'); params.push(d.certId); }
-    if (d.offerNo !== undefined) { setClauses.push('offer_no = ?'); params.push(d.offerNo); }
-    if (d.attendanceCertId !== undefined) { setClauses.push('attendance_cert_id = ?'); params.push(d.attendanceCertId); }
-    if (d.issueDate !== undefined) { setClauses.push('issue_date = ?'); params.push(d.issueDate); }
-    if (d.certGenerated !== undefined) { setClauses.push('cert_generated = ?'); params.push(d.certGenerated ? 1 : 0); }
-    if (d.sentToAdministration !== undefined) { setClauses.push('sent_to_administration = ?'); params.push(d.sentToAdministration ? 1 : 0); }
-    if (d.tools !== undefined) { setClauses.push('tools = ?'); params.push(JSON.stringify(d.tools)); }
-    if (d.area !== undefined) { setClauses.push('area = ?'); params.push(JSON.stringify(d.area)); }
+    const { setClauses, params } = buildStudentUpdateClauses(d);
 
     if (setClauses.length === 0) {
       return sendJson(res, 200, { success: true, message: 'No fields to update' });
@@ -1518,9 +1958,46 @@ async function handleStudentsPut(req, res, studentId) {
   }
 }
 
-async function handleStudentsDelete(req, res, studentId) {
+async function handleStudentsBulkPut(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
+    const d = await parseBody(req);
+    const ids = Array.isArray(d.studentIds)
+      ? d.studentIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : [];
+    if (ids.length === 0) {
+      return sendJson(res, 400, { success: false, error: 'studentIds array is required' });
+    }
+
+    const { setClauses, params } = buildStudentUpdateClauses(d.updates || {});
+    if (setClauses.length === 0) {
+      return sendJson(res, 200, { success: true, updatedCount: 0, message: 'No SQL fields to update' });
+    }
+
+    const placeholders = ids.map(() => '?').join(', ');
+    await p.query(
+      `UPDATE students SET ${setClauses.join(', ')} WHERE student_id IN (${placeholders}) OR CAST(id AS CHAR) IN (${placeholders})`,
+      [...params, ...ids, ...ids]
+    );
+
+    return sendJson(res, 200, {
+      success: true,
+      updatedCount: ids.length,
+      message: `Updated ${ids.length} students`
+    });
+  } catch (err) {
+    console.error('[SERVER] Student bulk update error:', err);
+    return sendJson(res, 500, { success: false, error: err.message });
+  }
+}
+
+async function handleStudentsDelete(req, res, studentId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
+  try {
     await p.query('DELETE FROM students WHERE student_id = ? OR CAST(id AS CHAR) = ?', [studentId, studentId]);
     await p.query('DELETE FROM registrations WHERE reg_id = ? OR CAST(id AS CHAR) = ?', [studentId, studentId]);
     return sendJson(res, 200, { success: true, studentId, message: 'Student deleted successfully' });
@@ -1534,8 +2011,10 @@ async function handleStudentsDelete(req, res, studentId) {
 // STAFF CRUD
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function handleStaffGet(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
     const [rows] = await p.query('SELECT * FROM staff ORDER BY id ASC');
     return sendJson(res, 200, { success: true, staff: rows });
   } catch (err) {
@@ -1544,16 +2023,25 @@ async function handleStaffGet(req, res) {
 }
 
 async function handleStaffPost(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
     const empId = d.emp_id || d.empId || generateUniqueId('EMP');
-    const p = getPool();
+    const statusStr = String(d.status || 'Active').trim();
+    const isRevokedStatus = ['inactive', 'disabled', 'suspended', 'removed'].includes(statusStr.toLowerCase());
+    const isActiveVal = d.is_active !== undefined ? (d.is_active ? 1 : 0) : d.isActive !== undefined ? (d.isActive ? 1 : 0) : (isRevokedStatus ? 0 : 1);
+    const financeRole = ['admin', 'member', 'viewer'].includes(d.finance_role || d.financeRole)
+      ? d.finance_role || d.financeRole
+      : 'admin';
+
     await p.query(
       `INSERT INTO staff (
-        emp_id, name, email, phone, role, department, status, assigned_students,
+        emp_id, name, email, phone, role, department, status, is_active, finance_role, assigned_students,
         account_holder, account_no, ifsc_code, branch, upi_link, scanner_image,
         instagram, facebook, linkedin, portfolio, other_socials
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         empId,
         d.name || '',
@@ -1561,7 +2049,9 @@ async function handleStaffPost(req, res) {
         d.phone || '',
         d.role || 'Team Member',
         d.department || 'Software Engineering',
-        d.status || 'Active',
+        statusStr,
+        isActiveVal,
+        financeRole,
         Number(d.assigned_students || d.assignedStudents) || 10,
         d.account_holder || d.accountHolder || '',
         d.account_no || d.accountNo || '',
@@ -1583,9 +2073,11 @@ async function handleStaffPost(req, res) {
 }
 
 async function handleStaffPut(req, res, empId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
-    const p = getPool();
     const setClauses = [];
     const params = [];
 
@@ -1594,7 +2086,27 @@ async function handleStaffPut(req, res, empId) {
     if (d.phone !== undefined) { setClauses.push('phone = ?'); params.push(d.phone); }
     if (d.role !== undefined) { setClauses.push('role = ?'); params.push(d.role); }
     if (d.department !== undefined) { setClauses.push('department = ?'); params.push(d.department); }
-    if (d.status !== undefined) { setClauses.push('status = ?'); params.push(d.status); }
+    if (d.status !== undefined) {
+      setClauses.push('status = ?');
+      params.push(d.status);
+      if (d.is_active === undefined && d.isActive === undefined) {
+        const rev = ['inactive', 'disabled', 'suspended', 'removed'].includes(String(d.status).toLowerCase().trim());
+        setClauses.push('is_active = ?');
+        params.push(rev ? 0 : 1);
+      }
+    }
+    if (d.is_active !== undefined || d.isActive !== undefined) {
+      const val = d.is_active !== undefined ? d.is_active : d.isActive;
+      setClauses.push('is_active = ?');
+      params.push(val ? 1 : 0);
+    }
+    if (d.finance_role !== undefined || d.financeRole !== undefined) {
+      const roleVal = d.finance_role ?? d.financeRole;
+      if (['admin', 'member', 'viewer'].includes(roleVal)) {
+        setClauses.push('finance_role = ?');
+        params.push(roleVal);
+      }
+    }
     if (d.assigned_students !== undefined || d.assignedStudents !== undefined) {
       setClauses.push('assigned_students = ?');
       params.push(Number(d.assigned_students ?? d.assignedStudents) || 0);
@@ -1640,8 +2152,10 @@ async function handleStaffPut(req, res, empId) {
 }
 
 async function handleStaffDelete(req, res, empId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
     await p.query('DELETE FROM staff WHERE emp_id = ? OR CAST(id AS CHAR) = ?', [empId, empId]);
     return sendJson(res, 200, { success: true, empId, message: 'Staff member deleted' });
   } catch (err) {
@@ -1649,12 +2163,14 @@ async function handleStaffDelete(req, res, empId) {
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // CLIENTS CRUD
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 async function handleClientsGet(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
     const [rows] = await p.query('SELECT * FROM clients ORDER BY id ASC');
     return sendJson(res, 200, { success: true, clients: rows });
   } catch (err) {
@@ -1663,15 +2179,23 @@ async function handleClientsGet(req, res) {
 }
 
 async function handleClientsPost(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
     const clientId = d.clientId || d.client_id || generateUniqueId('CLT');
-    const p = getPool();
+    const contractVal = d.contractValue || d.contract_value || '₹0';
+    const quotePaise =
+      d.quotationAmountPaise !== undefined && d.quotationAmountPaise !== null
+        ? Number(d.quotationAmountPaise)
+        : parseOptionalRupeesToPaise(contractVal) ?? 0;
+
     await p.query(
       `INSERT INTO clients (
-        client_id, name, industry, contact_person, email, phone,
-        mou_status, active_projects, contract_value, pipeline_status, tools, area
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        client_id, name, industry, contact_person, email, phone, project,
+        mou_status, active_projects, contract_value, quotation_amount_paise, pipeline_status, tools, area
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         clientId,
         d.name || '',
@@ -1679,9 +2203,11 @@ async function handleClientsPost(req, res) {
         d.contactPerson || d.contact_person || '',
         d.email || '',
         d.phone || '',
+        d.project || null,
         d.mouStatus || d.mou_status || 'Under Discussion',
         Number(d.activeProjects || d.active_projects) || 1,
-        d.contractValue || d.contract_value || 'â‚¹0',
+        contractVal,
+        quotePaise,
         d.pipelineStatus || d.pipeline_status || 'Lead',
         JSON.stringify(d.tools || []),
         JSON.stringify(d.area || [])
@@ -1694,9 +2220,11 @@ async function handleClientsPost(req, res) {
 }
 
 async function handleClientsPut(req, res, clientId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
-    const p = getPool();
     const setClauses = [];
     const params = [];
 
@@ -1708,6 +2236,7 @@ async function handleClientsPut(req, res, clientId) {
     }
     if (d.email !== undefined) { setClauses.push('email = ?'); params.push(d.email); }
     if (d.phone !== undefined) { setClauses.push('phone = ?'); params.push(d.phone); }
+    if (d.project !== undefined) { setClauses.push('project = ?'); params.push(d.project); }
     if (d.mouStatus !== undefined || d.mou_status !== undefined) {
       setClauses.push('mou_status = ?');
       params.push(d.mouStatus ?? d.mou_status);
@@ -1717,8 +2246,14 @@ async function handleClientsPut(req, res, clientId) {
       params.push(Number(d.activeProjects ?? d.active_projects) || 0);
     }
     if (d.contractValue !== undefined || d.contract_value !== undefined) {
+      const val = d.contractValue ?? d.contract_value;
       setClauses.push('contract_value = ?');
-      params.push(d.contractValue ?? d.contract_value);
+      params.push(val);
+      const qPaise = parseOptionalRupeesToPaise(val);
+      if (qPaise !== null) {
+        setClauses.push('quotation_amount_paise = ?');
+        params.push(qPaise);
+      }
     }
     if (d.pipelineStatus !== undefined || d.pipeline_status !== undefined) {
       setClauses.push('pipeline_status = ?');
@@ -1736,8 +2271,10 @@ async function handleClientsPut(req, res, clientId) {
 }
 
 async function handleClientsDelete(req, res, clientId) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
     await p.query('DELETE FROM clients WHERE client_id = ? OR CAST(id AS CHAR) = ?', [clientId, clientId]);
     return sendJson(res, 200, { success: true, clientId, message: 'Client deleted' });
   } catch (err) {
@@ -1745,49 +2282,102 @@ async function handleClientsDelete(req, res, clientId) {
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// PAYMENTS CRUD
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// PAYMENTS CRUD (Authenticated; Backed by Authoritative payment_transactions Ledger)
+// ─────────────────────────────────────────────────────────────────────────────
 async function handlePaymentsGet(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: false, requireActiveStaff: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
+  if (auth.user.role === 'student' && !auth.user.memberId) {
+    return sendJson(res, 403, { success: false, error: 'Student accounts cannot list company payments.' });
+  }
   try {
-    const p = getPool();
-    const [rows] = await p.query('SELECT * FROM payments ORDER BY id DESC');
-    return sendJson(res, 200, { success: true, payments: rows });
+    const [rows] = await p.query(
+      `SELECT pt.*, s.course AS student_course
+       FROM payment_transactions pt
+       LEFT JOIN students s ON s.student_id COLLATE utf8mb4_unicode_ci = pt.student_id COLLATE utf8mb4_unicode_ci
+       WHERE pt.reconciliation_status != 'reversal_pair'
+       ORDER BY pt.payment_date DESC, pt.id DESC`
+    );
+    const payments = rows.map((r) => ({
+      txn_id: r.txn_id,
+      txnId: r.txn_id,
+      student_id: r.student_id || null,
+      studentId: r.student_id || null,
+      client_id: r.client_id || null,
+      clientId: r.client_id || null,
+      student_name: r.payer_name || '',
+      payerName: r.payer_name || '',
+      sourceType: r.source_type,
+      entryType: r.entry_type,
+      amount: formatPaiseToInr(r.amount_paise || 0),
+      amountPaise: Number(r.amount_paise || 0),
+      method: r.method || 'UPI',
+      status:
+        r.entry_type === 'refund'
+          ? 'Refund'
+          : r.status === 'reversed'
+          ? 'Reversed'
+          : r.status === 'confirmed'
+          ? 'Success'
+          : r.status === 'pending'
+          ? 'Pending'
+          : r.status,
+      rawStatus: r.status,
+      reversesTxnId: r.reverses_txn_id || null,
+      course: r.student_course || (r.source_type === 'client_service' ? 'Client Service' : 'Internship Track'),
+      date: r.payment_date,
+      recordedByName: r.recorded_by_name || '',
+      reconciliationStatus: r.reconciliation_status,
+      notes: r.notes || '',
+    }));
+    return sendJson(res, 200, { success: true, payments });
   } catch (err) {
     return sendJson(res, 500, { success: false, error: err.message });
   }
 }
 
 async function handlePaymentsPost(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: false, requireActiveStaff: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
+  if (auth.user.role === 'student' && !auth.user.memberId) {
+    return sendJson(res, 403, { success: false, error: 'Student accounts cannot record company payments.' });
+  }
   try {
     const d = await parseBody(req);
-    const txnId = d.txnId || generateUniqueId('TXN');
-    const p = getPool();
-    await p.query(
-      `INSERT INTO payments (txn_id, student_name, amount, method, status, course, date)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        txnId,
-        d.studentName || d.student_name || '',
-        d.amount || 'â‚¹0',
-        d.method || 'UPI Transfer',
-        d.status || 'Success',
-        d.course || 'Internship Track',
-        d.date || new Date().toISOString().slice(0, 10)
-      ]
-    );
-    return sendJson(res, 200, { success: true, txnId, message: 'Payment recorded' });
+    const ip = (req.headers && req.headers['x-forwarded-for']) || '';
+    if (d.studentId || d.student_id) {
+      const result = await financeRepo.recordStudentPayment(p, d, auth.user, ip);
+      return sendJson(res, result.idempotentReplay ? 200 : 201, {
+        success: true,
+        txnId: result.transaction.txnId,
+        message: 'Payment recorded transactionally',
+        ...result,
+      });
+    }
+    const result = await financeRepo.recordServiceRevenue(p, d, auth.user, ip);
+    return sendJson(res, result.idempotentReplay ? 200 : 201, {
+      success: true,
+      txnId: result.transaction.txnId,
+      message: 'Service revenue recorded',
+      ...result,
+    });
   } catch (err) {
-    return sendJson(res, 500, { success: false, error: err.message });
+    const status = err && err.status ? Number(err.status) : 500;
+    return sendJson(res, status, { success: false, error: err.message, code: err.code || 'PAYMENT_ERROR' });
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // CERTIFICATES CRUD
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 async function handleCertificatesGet(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
-    const p = getPool();
     const [rows] = await p.query('SELECT * FROM certificates ORDER BY id DESC');
     return sendJson(res, 200, { success: true, certificates: rows });
   } catch (err) {
@@ -1796,10 +2386,12 @@ async function handleCertificatesGet(req, res) {
 }
 
 async function handleCertificatesPost(req, res) {
+  const p = getPool();
+  const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+  if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
   try {
     const d = await parseBody(req);
     const certId = d.certId || d.cert_id || generateUniqueId('ATD-INT-2026');
-    const p = getPool();
     await p.query(
       `INSERT INTO certificates (cert_id, student_name, college, degree, domain, issue_date, duration, grade, verify_url)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1807,9 +2399,9 @@ async function handleCertificatesPost(req, res) {
       [
         certId,
         d.studentName || d.student_name || '',
-        normalizeCollege(d.college),
+        String(d.college || '').trim(),
         d.degree || 'B.Tech Information Technology',
-        normalizeDomain(d.domain),
+        String(d.domain || '').trim(),
         d.issueDate || d.issue_date || '2026-10-25',
         d.duration || '3 Months',
         d.grade || 'A+',
@@ -1822,30 +2414,22 @@ async function handleCertificatesPost(req, res) {
   }
 }
 
-// Arbitrary Safe Query Handler (Admin Console)
+// Disabled Arbitrary SQL Execution Handler (Security Hardening Phase 1)
 async function handleQueryPost(req, res) {
-  try {
-    const { query, params } = await parseBody(req);
-    if (!query) return sendJson(res, 400, { success: false, error: 'Query is required' });
-    const p = getPool();
-    const [result] = Array.isArray(params) && params.length > 0 ? await p.query(query, params) : await p.query(query);
-    if (Array.isArray(result)) {
-      return sendJson(res, 200, { success: true, query, rows: result, rowCount: result.length });
-    } else {
-      return sendJson(res, 200, { success: true, query, affectedRows: result.affectedRows, insertId: result.insertId });
-    }
-  } catch (err) {
-    return sendJson(res, 500, { success: false, error: err.message });
-  }
+  return sendJson(res, 403, {
+    success: false,
+    error: 'Direct arbitrary SQL execution (/api/database/query) is disabled for security. Use /api/database/overview or finance API endpoints.'
+  });
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // UNIFIED ROUTER DISPATCHER
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 async function appHandler(req, res) {
   const parsedUrl = new URL(req.url || '/', 'http://localhost');
   const pathname = parsedUrl.pathname;
   const method = req.method;
+  res._acceptsGzip = /\bgzip\b/i.test(String(req.headers?.['accept-encoding'] || ''));
 
   // Handle CORS pre-flight
   if (method === 'OPTIONS') {
@@ -1861,9 +2445,12 @@ async function appHandler(req, res) {
     return handleHealth(req, res);
   }
 
-  // Database status & query
+  // Database status & safe table inspector
   if (pathname === '/api/database/status' && method === 'GET') {
     return await handleDbStatus(req, res);
+  }
+  if (pathname === '/api/database/overview' && method === 'GET') {
+    return await handleDatabaseOverview(req, res, parsedUrl);
   }
   if (pathname === '/api/database/query' && method === 'POST') {
     return await handleQueryPost(req, res);
@@ -1872,6 +2459,12 @@ async function appHandler(req, res) {
   // Authentication endpoints
   if (pathname === '/api/auth/login' && method === 'POST') {
     return await handleLogin(req, res);
+  }
+  if (pathname === '/api/auth/register' && method === 'POST') {
+    return await handleRegister(req, res);
+  }
+  if ((pathname === '/api/auth/firebase-session' || pathname === '/api/auth/google') && method === 'POST') {
+    return await handleFirebaseSession(req, res);
   }
   if (pathname === '/api/auth/activate-account' && method === 'POST') {
     return await handleActivateAccount(req, res);
@@ -1892,9 +2485,28 @@ async function appHandler(req, res) {
     return await handleResetPassword(req, res);
   }
 
-  // Verification endpoint
+  // Verification endpoint (Public, PII-minimized)
   if (pathname.startsWith('/api/verify/') && method === 'GET') {
     return await handleVerify(req, res, pathname);
+  }
+
+  // Transactional Company Finance & Accounting API
+  if (pathname.startsWith('/api/finance')) {
+    return await handleFinanceRoutes(req, res, getPool(), { sendJson, parseBody });
+  }
+
+  // Persistent QR Intake Campaigns API
+  if (pathname.startsWith('/api/qr-campaigns')) {
+    return await handleQrRoutes(req, res, pathname, method, { sendJson, parseBody, getPool });
+  }
+
+  // Non-destructive Cloud RTDB -> MySQL pull endpoint (Admin only)
+  if (pathname === '/api/sync/cloud-pull' && method === 'POST') {
+    const p = getPool();
+    const auth = await authenticateWithDb(req, p, { requireAdmin: true });
+    if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
+    const result = await syncCloudToMysql(p, { force: true });
+    return sendJson(res, result.success === false ? 500 : 200, result);
   }
 
   if (pathname.startsWith('/api/mail')) {
@@ -1911,6 +2523,7 @@ async function appHandler(req, res) {
   if (resource === 'students') {
     if (!resourceId && method === 'GET') return await handleStudentsGet(req, res);
     if (!resourceId && method === 'POST') return await handleStudentsPost(req, res);
+    if (resourceId === 'bulk' && (method === 'PUT' || method === 'POST')) return await handleStudentsBulkPut(req, res);
     if (resourceId && (method === 'PUT' || method === 'POST')) return await handleStudentsPut(req, res, resourceId);
     if (resourceId && method === 'DELETE') return await handleStudentsDelete(req, res, resourceId);
   }
@@ -1963,8 +2576,30 @@ if (require.main === module) {
     console.log(`[API-SERVER] Atideto Enterprise API running securely on http://localhost:${PORT}`);
   });
   startMailWorker(getPool());
+  if (
+    process.env.NODE_ENV !== 'test' &&
+    process.env.DISABLE_CLOUD_SYNC !== '1' &&
+    process.env.VERCEL !== '1'
+  ) {
+    setTimeout(() => {
+      void syncCloudToMysql(getPool())
+        .then((res) => {
+          if (res?.summary) {
+            console.log('[CLOUD-SYNC] Initial RTDB -> MySQL sync:', JSON.stringify(res.summary));
+          }
+        })
+        .catch(() => {});
+    }, 1000);
+  }
 }
 
 module.exports = appHandler;
 module.exports.appHandler = appHandler;
 module.exports.server = server;
+module.exports.closePool = async () => {
+  if (pool) {
+    await pool.end();
+    pool = null;
+  }
+};
+

@@ -5,13 +5,13 @@
 
 import * as React from "react";
 import { ChevronLeft, Loader2 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "framer-motion";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 const ENTER =
-  "animate-in fade-in slide-in-from-bottom-4 duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] fill-mode-both motion-reduce:animate-none";
+  "animate-in fade-in slide-in-from-bottom-4 duration-500 [animation-timing-function:cubic-bezier(0.22,1,0.36,1)] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] fill-mode-both motion-reduce:animate-none";
 
 const stagger = (index: number, step = 60): React.CSSProperties => ({
   animationDelay: `${index * step}ms`,

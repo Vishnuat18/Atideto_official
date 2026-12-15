@@ -1,4 +1,4 @@
-﻿const crypto = require('crypto');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { authenticateAdmin, authenticateWorker } = require('../authTokens.cjs');
@@ -9,6 +9,7 @@ const sender = require('./sender.cjs');
 const { renderEmailHtml, renderEmailText, normalizeBlocks, escapeHtml } = require('./html.cjs');
 const { buildRecipientVariables, sampleVariables } = require('./personalize.cjs');
 const { verifyUnsubscribeToken, buildUnsubscribeUrl } = require('./unsubscribe.cjs');
+const { buildOfferLetterEmail, decodePdfAttachment } = require('./offerLetter.cjs');
 
 const PREVIEW_LOGO_CANDIDATES = [
   path.resolve(__dirname, '../../src/assets/atideto/email-logo.png'),
@@ -288,6 +289,179 @@ async function handleMailRoutes(req, res, parsedUrl, method, deps) {
     return await handleUnsubscribe(getPool(), req, res, parsedUrl);
   }
 
+  // Stateless Zoho Mail endpoints (do not depend on MySQL availability)
+  if (resource === 'provider-status' && method === 'GET') {
+    const auth = requireAdmin(req, res, sendJson);
+    if (!auth) return true;
+    const status = sender.getProviderStatus();
+    const shouldVerify = ['1', 'true', 'yes'].includes(
+      String(parsedUrl.searchParams.get('verify') || '').toLowerCase()
+    );
+    if (shouldVerify) {
+      const check = await sender.verifyConnection();
+      status.verified = check.ok;
+      status.verifyError = check.ok ? '' : check.error || 'Zoho Mail verification failed.';
+    }
+    sendJson(res, 200, { success: true, provider: status });
+    return true;
+  }
+
+  if (resource === 'render' && method === 'POST') {
+    const auth = requireAdmin(req, res, sendJson);
+    if (!auth) return true;
+    if (Number(req.headers['content-length'] || 0) > 1_000_000) {
+      sendJson(res, 413, { success: false, error: 'Request body is too large.' });
+      return true;
+    }
+    try {
+      const body = await parseBody(req);
+      const subject = clean(body.subject, 255).trim() || 'Atideto Technologies';
+      const content = normalizeContent(body.content);
+      const variables = body.variables && typeof body.variables === 'object' ? body.variables : sampleVariables();
+      const html = renderEmailHtml({
+        subject,
+        content,
+        unsubscribeUrl: buildUnsubscribeUrl('preview@example.com', 0),
+        variables,
+        logoUrl: previewLogoUrl()
+      });
+      const text = renderEmailText({
+        subject,
+        content,
+        unsubscribeUrl: buildUnsubscribeUrl('preview@example.com', 0),
+        variables
+      });
+      sendJson(res, 200, { success: true, html, text });
+    } catch (error) {
+      sendJson(res, error.statusCode || 500, { success: false, error: error.message || 'Render failed.' });
+    }
+    return true;
+  }
+
+  if (resource === 'test' && method === 'POST') {
+    const auth = requireAdmin(req, res, sendJson);
+    if (!auth) return true;
+    if (Number(req.headers['content-length'] || 0) > 1_000_000) {
+      sendJson(res, 413, { success: false, error: 'Request body is too large.' });
+      return true;
+    }
+    try {
+      if (!sender.isProviderConfigured()) {
+        sendJson(res, 503, {
+          success: false,
+          error: 'Zoho Mail SMTP is not configured. Add SMTP_USER and SMTP_PASS (and SMTP_HOST) to the server environment.'
+        });
+        return true;
+      }
+      const body = await parseBody(req);
+      const content = normalizeContent(body.content && body.content.blocks && body.content.blocks.length > 0
+        ? body.content
+        : {
+            blocks: [
+              {
+                type: 'text',
+                heading: 'Test email from Atideto ERP',
+                body: 'This is a test email sent via Zoho Mail from the Atideto ERP. If you can read this, the Zoho Mail SMTP integration is working.'
+              },
+              { type: 'button', text: 'Open Atideto', url: process.env.MAIL_WEBSITE_URL || 'https://www.atideto.in', style: 'primary', align: 'center' }
+            ]
+          });
+      const to = auth.user.email;
+      const variables = buildRecipientVariables({
+        name: auth.user.name,
+        email: to,
+        recipient_type: 'administrators'
+      });
+      const result = await sender.sendTestEmail({
+        to,
+        subject: clean(body.subject, 255).trim() || 'Atideto ERP - Zoho Mail Delivery Test',
+        content,
+        variables
+      });
+      sendJson(res, 200, {
+        success: true,
+        messageId: result.messageId,
+        response: result.response,
+        accepted: result.accepted,
+        rejected: result.rejected
+      });
+    } catch (error) {
+      sendJson(res, error.statusCode || 500, { success: false, error: error.message || 'Test email failed.' });
+    }
+    return true;
+  }
+
+  if (resource === 'offer-letters' && resourceId === 'send' && method === 'POST') {
+    const auth = requireAdmin(req, res, sendJson);
+    if (!auth) return true;
+    if (Number(req.headers['content-length'] || 0) > 4_500_000) {
+      sendJson(res, 413, { success: false, error: 'Offer letter payload is too large (max 4.5 MB).' });
+      return true;
+    }
+    try {
+      if (!sender.isProviderConfigured()) {
+        sendJson(res, 503, {
+          success: false,
+          error: 'Zoho Mail SMTP is not configured. Add your Zoho Mail SMTP_USER and SMTP_PASS in the server environment before sending offer letters.'
+        });
+        return true;
+      }
+      const body = await parseBody(req);
+      const email = recipientService.normalizeEmail(body.email);
+      if (!recipientService.isValidEmail(email)) {
+        sendJson(res, 400, { success: false, error: 'A valid recipient email address is required.' });
+        return true;
+      }
+      const pdfAttachment = decodePdfAttachment(
+        body.pdfBase64,
+        body.pdfFilename,
+        body.studentName
+      );
+      if (!pdfAttachment) {
+        sendJson(res, 400, { success: false, error: 'Offer letter PDF attachment is required.' });
+        return true;
+      }
+      const rendered = buildOfferLetterEmail({
+        studentName: body.studentName,
+        email,
+        collegeName: body.collegeName,
+        domain: body.domain,
+        duration: body.duration,
+        startDate: body.startDate,
+        endDate: body.endDate,
+        mode: body.mode,
+        offerLetterNo: body.offerLetterNo,
+        issueDate: body.issueDate,
+        salutation: body.salutation,
+        subject: body.subject,
+        message: body.message,
+        pdfFilename: pdfAttachment.filename
+      });
+      const result = await sender.dispatchMail({
+        to: email,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        attachments: [pdfAttachment]
+      });
+      sendJson(res, 200, {
+        success: true,
+        email,
+        offerLetterNo: clean(body.offerLetterNo, 100).trim(),
+        messageId: result.messageId,
+        response: result.response,
+        accepted: result.accepted,
+        rejected: result.rejected
+      });
+    } catch (error) {
+      sendJson(res, error.statusCode || 500, {
+        success: false,
+        error: error.message || 'Could not send offer letter email.'
+      });
+    }
+    return true;
+  }
+
   let pool;
   try {
     pool = getPool();
@@ -392,33 +566,6 @@ async function handleMailRoutes(req, res, parsedUrl, method, deps) {
     if (resource === 'stats' && method === 'GET') {
       const stats = await repo.getStats(pool);
       sendJson(res, 200, { success: true, stats });
-      return true;
-    }
-
-    if (resource === 'provider-status' && method === 'GET') {
-      sendJson(res, 200, { success: true, provider: sender.getProviderStatus() });
-      return true;
-    }
-
-    if (resource === 'render' && method === 'POST') {
-      const body = await parseBody(req);
-      const subject = clean(body.subject, 255).trim() || 'Atideto Technologies';
-      const content = normalizeContent(body.content);
-      const variables = body.variables && typeof body.variables === 'object' ? body.variables : sampleVariables();
-      const html = renderEmailHtml({
-        subject,
-        content,
-        unsubscribeUrl: buildUnsubscribeUrl('preview@example.com', 0),
-        variables,
-        logoUrl: previewLogoUrl()
-      });
-      const text = renderEmailText({
-        subject,
-        content,
-        unsubscribeUrl: buildUnsubscribeUrl('preview@example.com', 0),
-        variables
-      });
-      sendJson(res, 200, { success: true, html, text });
       return true;
     }
 
@@ -664,7 +811,7 @@ async function handleMailRoutes(req, res, parsedUrl, method, deps) {
         if (!sender.isProviderConfigured()) {
           sendJson(res, 503, {
             success: false,
-            error: 'Email provider is not configured. Add SMTP_USER and SMTP_PASS to the server environment before sending.'
+            error: 'Zoho Mail provider is not configured. Add SMTP_USER and SMTP_PASS (and SMTP_HOST) to the server environment before sending.'
           });
           return true;
         }
@@ -727,49 +874,6 @@ async function handleMailRoutes(req, res, parsedUrl, method, deps) {
         });
         return true;
       }
-    }
-
-    if (resource === 'test' && method === 'POST') {
-      if (!sender.isProviderConfigured()) {
-        sendJson(res, 503, {
-          success: false,
-          error: 'Email provider is not configured. Add SMTP_USER and SMTP_PASS to the server environment.'
-        });
-        return true;
-      }
-      const body = await parseBody(req);
-      const content = normalizeContent(body.content && body.content.blocks && body.content.blocks.length > 0
-        ? body.content
-        : {
-            blocks: [
-              {
-                type: 'text',
-                heading: 'Test email from Atideto ERP',
-                body: 'This is a test email sent from the Events â†’ Mails module. If you can read this, the SMTP integration is working.'
-              },
-              { type: 'button', text: 'Open Atideto', url: process.env.MAIL_WEBSITE_URL || 'https://www.atideto.in', style: 'primary', align: 'center' }
-            ]
-          });
-      const to = auth.user.email;
-      const variables = buildRecipientVariables({
-        name: auth.user.name,
-        email: to,
-        recipient_type: 'administrators'
-      });
-      const result = await sender.sendTestEmail({
-        to,
-        subject: clean(body.subject, 255).trim() || 'Atideto ERP - Mail Delivery Test',
-        content,
-        variables
-      });
-      sendJson(res, 200, {
-        success: true,
-        messageId: result.messageId,
-        response: result.response,
-        accepted: result.accepted,
-        rejected: result.rejected
-      });
-      return true;
     }
 
     sendJson(res, 404, { success: false, error: 'Mail route not found or method unsupported.' });

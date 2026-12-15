@@ -1,13 +1,27 @@
 export type RevenueSource = 'internship' | 'service';
 export type RevenueStatus = 'confirmed' | 'pending' | 'failed' | 'refunded';
 export type ExpenseStatus = 'pending_review' | 'approved' | 'rejected';
-export type ExpenseCategory = 
-  | 'Cloud Hosting' 
-  | 'Software Licenses' 
-  | 'Domains & Security' 
-  | 'Honorariums & Stipends' 
-  | 'Infrastructure & Lab' 
-  | 'Marketing & Outreach' 
+export type FundingSource = 'company_account' | 'member_personal';
+export type ReimbursementStatus = 'not_applicable' | 'pending' | 'reimbursed';
+
+export type ExpenseCategory =
+  | 'Cloud Hosting'
+  | 'Software Subscriptions'
+  | 'Software Licenses'
+  | 'Domain & Hosting'
+  | 'Domains & Security'
+  | 'Marketing & Advertising'
+  | 'Marketing & Outreach'
+  | 'Hardware & Equipment'
+  | 'Office Supplies'
+  | 'Transportation'
+  | 'Food & Snacks'
+  | 'Client Meetings'
+  | 'Internship Operations'
+  | 'Certificate Preparation'
+  | 'Honorariums & Stipends'
+  | 'Infrastructure & Lab'
+  | 'Other Company Expenses'
   | 'Other';
 
 export interface RevenueRecord {
@@ -24,6 +38,11 @@ export interface RevenueRecord {
   createdBy: string;
   createdAt: number;
   proofUrl?: string;
+  isLegacySeed?: boolean;
+  reconciliationStatus?: string;
+  entryType?: string;
+  reversesTxnId?: string;
+  version?: number;
 }
 
 export interface ExpenseRecord {
@@ -34,6 +53,11 @@ export interface ExpenseRecord {
   date: string;
   amount: number;
   status: ExpenseStatus;
+  fundingSource?: FundingSource;
+  reimbursementStatus?: ReimbursementStatus;
+  spentByMemberId?: string | null;
+  spentByName?: string;
+  spentByEmail?: string;
   proofUrl: string;
   proofName: string;
   proofType: string;
@@ -46,6 +70,7 @@ export interface ExpenseRecord {
   approvedBy?: string;
   approvedAt?: number;
   rejectionReason?: string;
+  version?: number;
 }
 
 export interface ProfitReportData {
@@ -78,11 +103,22 @@ export const EXPENSE_STATUS_OPTIONS: { value: ExpenseStatus; label: string; colo
 
 export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Cloud Hosting',
+  'Software Subscriptions',
   'Software Licenses',
+  'Domain & Hosting',
   'Domains & Security',
+  'Marketing & Advertising',
+  'Marketing & Outreach',
+  'Hardware & Equipment',
+  'Office Supplies',
+  'Transportation',
+  'Food & Snacks',
+  'Client Meetings',
+  'Internship Operations',
+  'Certificate Preparation',
   'Honorariums & Stipends',
   'Infrastructure & Lab',
-  'Marketing & Outreach',
+  'Other Company Expenses',
   'Other',
 ];
 
@@ -97,6 +133,7 @@ export const DATE_PRESETS = [
   { value: 'this_month', label: 'This Month' },
   { value: 'this_quarter', label: 'This Quarter' },
   { value: 'this_year', label: 'This Year' },
+  { value: 'all_time', label: 'All Time' },
   { value: 'custom', label: 'Custom Range' },
 ] as const;
 

@@ -18,6 +18,12 @@ import type { RevenueRecord } from '@/lib/financeTypes';
 import { formatCurrency, DATE_PRESETS } from '@/lib/financeCalculations';
 import { REVENUE_SOURCES, REVENUE_STATUS_OPTIONS } from '@/lib/financeTypes';
 import { generateRevenueReport, downloadBlob } from '@/lib/financeReports';
+import {
+  recordServiceRevenueApi,
+  recordStudentPaymentApi,
+  reversePaymentApi,
+} from '@/lib/financeApi';
+import { hasAuthToken } from '@/lib/authToken';
 import { toast } from 'sonner';
 
 interface RevenueTabProps {
@@ -60,6 +66,14 @@ export function RevenueTab({
     notes: '',
   });
 
+  // Sync local viewMode when parent prop updates (e.g. sidebar shortcut click)
+  useEffect(() => {
+    setViewMode(initialViewMode);
+    if (initialViewMode === 'client-payments') {
+      setSourceFilter('service');
+    }
+  }, [initialViewMode]);
+
   // Sync view mode with parent
   useEffect(() => {
     if (onViewModeChange) {
@@ -67,45 +81,37 @@ export function RevenueTab({
     }
   }, [viewMode, onViewModeChange]);
 
-  // Sync CRM client payments to revenue records
+  // Sync CRM client payments to revenue records only in offline demo mode (never fabricate SQL revenue)
   const syncClientPayments = useCallback(() => {
+    if (hasAuthToken() || revenueList.length > 0) return 0;
     const now = Date.now();
     const newRevenue: RevenueRecord[] = [];
-    
+
     crmClients.forEach(client => {
       const received = client.receivedAmount || 0;
       if (received > 0) {
-        // Check if revenue record already exists for this client
-        const existing = revenueList.find(r => 
-          r.source === 'service' && 
-          r.referenceId === client.id && 
-          Math.abs(r.amount - received) < 1
-        );
-        
-        if (!existing) {
-          newRevenue.push({
-            id: `REV-${new Date().getFullYear()}-${String(revenueList.length + newRevenue.length + 1).padStart(4, '0')}`,
-            date: new Date().toISOString().split('T')[0],
-            source: 'service',
-            referenceId: client.id,
-            payer: client.name,
-            amount: received,
-            method: 'Client Payment',
-            status: 'confirmed',
-            txnRef: `CLT-${client.id}`,
-            notes: `Auto-synced from client: ${client.project}`,
-            createdBy: currentUserEmail,
-            createdAt: now,
-          });
-        }
+        newRevenue.push({
+          id: `REV-CLT-${client.id}`,
+          date: client.paymentDate || '',
+          source: 'service',
+          referenceId: client.id,
+          payer: client.name,
+          amount: received,
+          method: 'Client Payment',
+          status: 'confirmed',
+          txnRef: `CLT-${client.id}`,
+          notes: `Client payment: ${client.project || ''}`,
+          createdBy: currentUserEmail,
+          createdAt: now,
+        });
       }
     });
-    
+
     if (newRevenue.length > 0) {
       setRevenueList(prev => [...newRevenue, ...prev]);
     }
     return newRevenue.length;
-  }, [crmClients, revenueList, setRevenueList, currentUserEmail]);
+  }, [crmClients, revenueList.length, setRevenueList, currentUserEmail]);
 
   // Auto-sync on mount and when crmClients change
   useEffect(() => {
@@ -194,10 +200,10 @@ export function RevenueTab({
     setShowAddDrawer(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const amount = parseFloat(formData.amount) || 0;
-    
+
     if (amount <= 0) {
       toast.error('Amount must be greater than zero');
       return;
@@ -207,33 +213,94 @@ export function RevenueTab({
       return;
     }
 
-    const newRevenue: RevenueRecord = {
-      ...formData,
-      amount,
-      createdBy: currentUserEmail,
-      createdAt: Date.now(),
-    } as RevenueRecord;
-
-    if (editingRevenue) {
-      setRevenueList(prev => prev.map(r => r.id === editingRevenue.id ? newRevenue : r));
-      toast.success(`Revenue ${newRevenue.id} updated`);
-    } else {
-      setRevenueList(prev => [newRevenue, ...prev]);
-      toast.success(`Revenue ${newRevenue.id} recorded`);
+    try {
+      if (formData.source === 'internship') {
+        if (!formData.referenceId) {
+          toast.error('Please select the student for internship fee payments.');
+          return;
+        }
+        const res = await recordStudentPaymentApi({
+          studentId: formData.referenceId,
+          amountInr: amount,
+          method: formData.method,
+          paymentDate: formData.date,
+          referenceNo: formData.txnRef,
+          notes: formData.notes,
+        });
+        const created: RevenueRecord = {
+          id: res.transaction.txnId,
+          date: res.transaction.paymentDate,
+          source: 'internship',
+          referenceId: res.transaction.studentId || formData.referenceId,
+          payer: res.transaction.payerName || formData.payer,
+          amount: res.transaction.amountInr,
+          method: res.transaction.method,
+          status: 'confirmed',
+          txnRef: res.transaction.referenceNo,
+          notes: res.transaction.notes,
+          createdBy: currentUserEmail,
+          createdAt: Date.now(),
+        };
+        setRevenueList(prev => [created, ...prev.filter(item => item.id !== created.id)]);
+        window.dispatchEvent(new Event('atideto_payment_update'));
+        toast.success(`Student payment ${created.id} recorded cleanly!`);
+      } else {
+        const res = await recordServiceRevenueApi({
+          sourceType: 'client_service',
+          clientId: formData.referenceId || undefined,
+          payerName: formData.payer.trim(),
+          amountInr: amount,
+          method: formData.method,
+          status: formData.status === 'pending' ? 'pending' : 'confirmed',
+          paymentDate: formData.date,
+          referenceNo: formData.txnRef,
+          notes: formData.notes,
+        });
+        const created: RevenueRecord = {
+          id: res.transaction.txnId,
+          date: res.transaction.paymentDate,
+          source: 'service',
+          referenceId: res.transaction.clientId || undefined,
+          payer: res.transaction.payerName,
+          amount: res.transaction.amountInr,
+          method: res.transaction.method,
+          status: res.transaction.status === 'pending' ? 'pending' : 'confirmed',
+          txnRef: res.transaction.referenceNo,
+          notes: res.transaction.notes,
+          createdBy: currentUserEmail,
+          createdAt: Date.now(),
+        };
+        setRevenueList(prev => [created, ...prev.filter(item => item.id !== created.id)]);
+        toast.success(`Service revenue ${created.id} persisted cleanly!`);
+      }
+      setShowAddDrawer(false);
+      setEditingRevenue(null);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to record revenue entry.');
     }
-    
-    setShowAddDrawer(false);
-    setEditingRevenue(null);
   };
 
   const handleDelete = (id: string) => {
-    if (window.confirm('Delete this revenue record?')) {
-      setRevenueList(prev => prev.filter(r => r.id !== id));
-      toast.success('Revenue record deleted');
-    }
+    toast.info('Financial ledger entries are immutable. Use Refund / Reversal status action instead.');
   };
 
-  const handleStatusChange = (id: string, newStatus: RevenueRecord['status']) => {
+  const handleStatusChange = async (id: string, newStatus: RevenueRecord['status']) => {
+    if (newStatus === 'refunded') {
+      const reason = prompt('Enter reason for payment reversal / refund:');
+      if (!reason || reason.trim().length < 3) {
+        toast.error('A reversal reason (min 3 characters) is required.');
+        return;
+      }
+      try {
+        await reversePaymentApi(id, { reason: reason.trim() });
+        setRevenueList(prev => prev.map(r => (r.id === id ? { ...r, status: 'refunded' } : r)));
+        window.dispatchEvent(new Event('atideto_payment_update'));
+        toast.success('Transaction reversed and student ledger recomputed.');
+      } catch (err: any) {
+        toast.error(err?.message || 'Could not reverse transaction.');
+      }
+      return;
+    }
     setRevenueList(prev => prev.map(r => r.id === id ? { ...r, status: newStatus } : r));
     toast.success(`Status updated to ${newStatus}`);
   };
@@ -256,20 +323,20 @@ export function RevenueTab({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
+    <div className="space-y-5">
+      <div className="space-y-3 rounded-xl border border-neutral-200/80 bg-white p-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" size={14} />
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search revenue records..."
-              className="w-full pl-9 pr-7 py-2 text-xs rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] placeholder-slate-400 focus:outline-none focus:border-black shadow-2xs font-medium"
+              placeholder="Search revenue..."
+              className="h-9 w-full rounded-lg border border-neutral-200 bg-white pl-9 pr-7 text-xs font-medium text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none"
             />
             {searchQuery && (
-              <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600 p-0.5">
+              <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-400 hover:text-neutral-700">
                 <X size={12} />
               </button>
             )}
@@ -278,7 +345,7 @@ export function RevenueTab({
           <select
             value={sourceFilter}
             onChange={e => setSourceFilter(e.target.value)}
-            className="px-3 py-2 text-xs rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] font-semibold focus:outline-none focus:border-black shadow-2xs cursor-pointer"
+            className="h-9 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-800 focus:border-neutral-950 focus:outline-none cursor-pointer"
           >
             <option value="all">All Sources</option>
             {REVENUE_SOURCES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
@@ -287,33 +354,31 @@ export function RevenueTab({
           <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-xs rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] font-semibold focus:outline-none focus:border-black shadow-2xs cursor-pointer"
+            className="h-9 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-800 focus:border-neutral-950 focus:outline-none cursor-pointer"
           >
             <option value="all">All Statuses</option>
             {REVENUE_STATUS_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
 
-{(searchQuery || sourceFilter !== 'all' || statusFilter !== 'all') && (
+          {(searchQuery || sourceFilter !== 'all' || statusFilter !== 'all') && (
             <button
               type="button"
               onClick={() => { setSearchQuery(''); setSourceFilter('all'); setStatusFilter('all'); }}
-              className="px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl transition flex items-center gap-1 cursor-pointer"
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-neutral-200 px-3 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 cursor-pointer"
             >
               <RefreshCw size={12} />
               <span>Reset</span>
             </button>
           )}
 
-          {/* View Mode Toggle */}
-          <div className="flex items-center gap-2 border-l border-[#E2E8F0] pl-4 ml-2">
-            <span className="text-xs text-[#64748B] font-medium">View:</span>
+          <div className="inline-flex h-9 items-center rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 ml-auto">
             <button
               type="button"
               onClick={() => setViewMode('all')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition ${
+              className={`h-8 rounded-md px-3 text-xs transition cursor-pointer ${
                 viewMode === 'all'
-                  ? 'bg-[#000000] text-white shadow-xs'
-                  : 'text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                  ? 'bg-white font-medium text-neutral-950 shadow-2xs'
+                  : 'text-neutral-500 hover:text-neutral-950'
               }`}
             >
               All Revenue
@@ -321,50 +386,50 @@ export function RevenueTab({
             <button
               type="button"
               onClick={() => { setViewMode('client-payments'); setSourceFilter('service'); }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs transition cursor-pointer ${
                 viewMode === 'client-payments'
-                  ? 'bg-[#000000] text-white shadow-xs'
-                  : 'text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                  ? 'bg-white font-medium text-neutral-950 shadow-2xs'
+                  : 'text-neutral-500 hover:text-neutral-950'
               }`}
             >
-              <Building2 size={12} className="inline" />
-              Client Payments
+              <Building2 size={12} />
+              <span>Client Payments</span>
             </button>
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-[12.5px] text-[#64748B] pt-2 border-t border-[#F1F5F9]">
-          <span>Showing <b>{filteredRevenue.length}</b> of <b>{revenueList.length}</b> records | Confirmed: <b>{formatCurrency(revenueTotals.total)}</b></span>
+        <div className="flex items-center justify-between border-t border-neutral-100 pt-2.5 text-xs text-neutral-500 tabular-nums">
+          <span>Showing <strong className="font-medium text-neutral-900">{filteredRevenue.length}</strong> of {revenueList.length} · Confirmed <strong className="font-medium text-neutral-900">{formatCurrency(revenueTotals.total)}</strong></span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Total Confirmed</span>
-          <div className="text-2xl font-black text-[#0F172A]">{formatCurrency(revenueTotals.total)}</div>
-          <p className="text-[12.5px] text-[#64748B]">{revenueTotals.count} transactions</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Total Confirmed</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-neutral-950">{formatCurrency(revenueTotals.total)}</div>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">{revenueTotals.count} entries</p>
         </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Internship Revenue</span>
-          <div className="text-2xl font-black text-emerald-700">{formatCurrency(revenueTotals.internship)}</div>
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Internship Revenue</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-emerald-700">{formatCurrency(revenueTotals.internship)}</div>
         </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Service Revenue</span>
-          <div className="text-2xl font-black text-blue-700">{formatCurrency(revenueTotals.service)}</div>
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Service Revenue</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-sky-700">{formatCurrency(revenueTotals.service)}</div>
         </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Pending / Failed</span>
-          <div className="text-2xl font-black text-amber-700">
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Pending / Failed</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-amber-700">
             {formatCurrency(filteredRevenue.filter(r => r.status === 'pending' || r.status === 'failed').reduce((s, r) => s + r.amount, 0))}
           </div>
         </div>
       </div>
 
-      <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs overflow-hidden">
+      <div className="overflow-hidden rounded-xl border border-neutral-200/80 bg-white">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E2E8F0] text-[#64748B] font-bold text-[12.5px] uppercase tracking-wider">
+              <tr className="border-b border-neutral-200/80 bg-neutral-50/70 text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
                 <th className="py-3 px-4">Date</th>
                 <th className="py-3 px-4">ID</th>
                 <th className="py-3 px-4">Source</th>

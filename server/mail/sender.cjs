@@ -8,23 +8,74 @@ const { buildUnsubscribeUrl } = require('./unsubscribe.cjs');
 
 let primaryTransport = null;
 let fallbackTransport = null;
+let cachedTransportKey = '';
 let workerTimer = null;
 let processing = false;
 
+const ZOHO_REGIONS = new Set(['in', 'com', 'eu', 'com.au', 'jp', 'ca']);
+
+function isPlaceholder(value) {
+  const clean = String(value || '').trim().toLowerCase();
+  if (!clean) return true;
+  return (
+    clean.startsWith('your_') ||
+    clean.startsWith('replace_with_') ||
+    clean.includes('your_zoho_') ||
+    clean.includes('your_email@') ||
+    clean === 'changeme'
+  );
+}
+
+function pickEnv(...names) {
+  for (const name of names) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === null) continue;
+    const trimmed = String(raw).trim();
+    if (trimmed && !isPlaceholder(trimmed)) return trimmed;
+  }
+  return '';
+}
+
+function resolveZohoHost() {
+  const explicitHost = pickEnv('ZOHO_SMTP_HOST', 'SMTP_HOST');
+  if (explicitHost) return explicitHost;
+
+  const regionRaw = String(process.env.ZOHO_REGION || 'in').trim().toLowerCase();
+  const region = ZOHO_REGIONS.has(regionRaw) ? regionRaw : 'in';
+  const accountType = String(process.env.ZOHO_ACCOUNT_TYPE || '').trim().toLowerCase();
+  const prefix = accountType === 'pro' || accountType === 'org' || accountType === 'organization'
+    ? 'smtppro'
+    : 'smtp';
+  return `${prefix}.zoho.${region}`;
+}
+
 function smtpConfig() {
-  const user = String(process.env.SMTP_USER || '').trim();
-  const pass = String(process.env.SMTP_PASS || '').replace(/\s+/g, '');
-  const host = String(process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-  const primaryPort = Number(process.env.SMTP_PORT) || 465;
-  const secure = process.env.SMTP_SECURE === 'true' || primaryPort === 465;
+  const user = pickEnv('ZOHO_MAIL_USER', 'SMTP_USER');
+  const host = resolveZohoHost();
+  const rawPass = pickEnv('ZOHO_MAIL_PASS', 'SMTP_PASS');
+  const pass = host.toLowerCase().includes('gmail')
+    ? rawPass.replace(/\s+/g, '')
+    : rawPass;
+  const primaryPort = Number(pickEnv('ZOHO_SMTP_PORT', 'SMTP_PORT')) || 465;
+  const secureEnv = pickEnv('ZOHO_SMTP_SECURE', 'SMTP_SECURE').toLowerCase();
+  const secure = secureEnv ? secureEnv === 'true' : primaryPort === 465;
+  const explicitFrom = pickEnv('ZOHO_MAIL_FROM', 'SMTP_FROM');
+  const replyTo = pickEnv('ZOHO_MAIL_REPLY_TO', 'SMTP_REPLY_TO');
+  const isZoho = host.toLowerCase().includes('zoho.');
+  const userDomain = user.includes('@') ? user.split('@').pop().toLowerCase() : 'atideto.in';
+
   return {
+    provider: isZoho ? 'zoho' : 'smtp',
+    isZoho,
     user,
+    userDomain,
     pass,
     host,
     primaryPort,
     secure,
     configured: Boolean(user && pass),
-    from: process.env.SMTP_FROM || `"Atideto Technologies" <${user || 'no-reply@atideto.in'}>`
+    from: explicitFrom || `"Atideto Technologies" <${user || 'no-reply@atideto.in'}>`,
+    replyTo
   };
 }
 
@@ -36,42 +87,90 @@ function getProviderStatus() {
   const config = smtpConfig();
   return {
     configured: config.configured,
+    provider: config.provider,
     host: config.configured ? config.host : '',
     port: config.configured ? config.primaryPort : null,
     from: config.configured ? config.from : '',
-    mode: 'smtp'
+    user: config.configured ? config.user : '',
+    mode: config.isZoho ? 'zoho-smtp' : 'smtp'
   };
 }
 
-function buildTransport(port, secure, requireTls) {
-  const config = smtpConfig();
+function ensureTransportCache(config) {
+  const key = `${config.host}|${config.primaryPort}|${config.secure}|${config.user}|${config.pass}`;
+  if (cachedTransportKey !== key) {
+    primaryTransport = null;
+    fallbackTransport = null;
+    cachedTransportKey = key;
+  }
+}
+
+function buildTransport(config, port, secure, requireTls) {
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   return nodemailer.createTransport({
+    name: config.userDomain || 'atideto.in',
     host: config.host,
     port,
     secure,
     requireTLS: requireTls,
     auth: { user: config.user, pass: config.pass },
-    tls: { rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false' },
+    tls: {
+      rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false',
+      minVersion: 'TLSv1.2'
+    },
     connectionTimeout: 15000,
     greetingTimeout: 15000,
-    socketTimeout: 20000,
-    pool: true,
-    maxConnections: 2,
-    maxMessages: 50
+    socketTimeout: 25000,
+    ...(isServerless ? { pool: false } : { pool: true, maxConnections: 2, maxMessages: 50 })
   });
 }
 
 function getPrimaryTransport() {
+  const config = smtpConfig();
+  ensureTransportCache(config);
   if (!primaryTransport) {
-    const config = smtpConfig();
-    primaryTransport = buildTransport(config.primaryPort, config.secure, false);
+    const requireTls = !config.secure && config.primaryPort === 587;
+    primaryTransport = buildTransport(config, config.primaryPort, config.secure, requireTls);
   }
   return primaryTransport;
 }
 
 function getFallbackTransport() {
-  if (!fallbackTransport) fallbackTransport = buildTransport(587, false, true);
+  const config = smtpConfig();
+  ensureTransportCache(config);
+  if (!fallbackTransport) {
+    if (config.primaryPort === 587) {
+      fallbackTransport = buildTransport(config, 465, true, false);
+    } else {
+      fallbackTransport = buildTransport(config, 587, false, true);
+    }
+  }
   return fallbackTransport;
+}
+
+function enhanceSmtpError(error, config) {
+  if (!error) return new Error('SMTP delivery failed');
+  const message = String(error.message || '');
+  const responseCode = Number(error.responseCode) || 0;
+  if (config && config.isZoho) {
+    if (responseCode === 535 || /535\b|Authentication Failed/i.test(message)) {
+      const enriched = new Error(
+        `Zoho Mail authentication failed for ${config.user} on ${config.host}. Verify your Zoho App-Specific Password and data center host (e.g. smtp.zoho.in vs smtp.zoho.com or smtppro.zoho.in).`
+      );
+      enriched.code = error.code || 'EAUTH';
+      enriched.responseCode = 535;
+      return enriched;
+    }
+    if (responseCode === 553 || /553\b|Relaying disallowed/i.test(message)) {
+      const enriched = new Error(
+        `Zoho Mail rejected the sender address (${config.from}). Ensure SMTP_FROM uses ${config.user} or a verified Zoho Mail alias.`
+      );
+      enriched.code = error.code || 'SMTP_REJECTED';
+      enriched.responseCode = 553;
+      return enriched;
+    }
+  }
+  return error;
 }
 
 function logoAttachment() {
@@ -86,39 +185,87 @@ function logoAttachment() {
     filename: path.basename(logoPath),
     path: logoPath,
     cid: 'atideto-logo',
+    contentType: 'image/png',
     contentDisposition: 'inline'
   }];
 }
 
 async function sendWithFallback(message) {
+  const config = smtpConfig();
   try {
     return await getPrimaryTransport().sendMail(message);
   } catch (primaryError) {
     try {
       return await getFallbackTransport().sendMail(message);
     } catch (fallbackError) {
-      const error = new Error(fallbackError.message || primaryError.message || 'SMTP delivery failed');
-      error.code = fallbackError.code || primaryError.code;
-      error.responseCode = fallbackError.responseCode || primaryError.responseCode;
+      const base = fallbackError || primaryError;
+      const error = enhanceSmtpError(
+        new Error(base.message || primaryError.message || 'SMTP delivery failed'),
+        config
+      );
+      error.code = error.code || base.code || primaryError.code;
+      error.responseCode = error.responseCode || base.responseCode || primaryError.responseCode;
       throw error;
     }
   }
 }
 
-async function dispatchCampaignMail({ to, subject, html, text }) {
+async function verifyConnection() {
   const config = smtpConfig();
   if (!config.configured) {
-    const error = new Error('SMTP is not configured. Set SMTP_USER and SMTP_PASS in the server environment.');
+    return {
+      ok: false,
+      error: 'Zoho Mail SMTP is not configured. Set SMTP_USER and SMTP_PASS in the server environment.'
+    };
+  }
+  try {
+    await getPrimaryTransport().verify();
+    return { ok: true, host: config.host, port: config.primaryPort, from: config.from };
+  } catch (primaryError) {
+    try {
+      await getFallbackTransport().verify();
+      return {
+        ok: true,
+        host: config.host,
+        port: config.primaryPort === 587 ? 465 : 587,
+        from: config.from
+      };
+    } catch (fallbackError) {
+      const enriched = enhanceSmtpError(fallbackError || primaryError, config);
+      return { ok: false, error: enriched.message };
+    }
+  }
+}
+
+async function dispatchMail({ to, subject, html, text, attachments = [], replyTo, includeLogo = true }) {
+  const config = smtpConfig();
+  if (!config.configured) {
+    const error = new Error(
+      'Zoho Mail SMTP is not configured. Set SMTP_USER and SMTP_PASS (and SMTP_HOST if not smtp.zoho.in) in the server environment.'
+    );
     error.code = 'SMTP_NOT_CONFIGURED';
     throw error;
   }
+
+  const combinedAttachments = [
+    ...(includeLogo ? logoAttachment() : []),
+    ...(Array.isArray(attachments) ? attachments : [])
+  ];
+
+  const resolvedReplyTo = replyTo || config.replyTo || (config.user.includes('@') ? config.user : undefined);
+  const envelope = config.user.includes('@') && typeof to === 'string' && to.includes('@')
+    ? { from: config.user, to: to.trim() }
+    : undefined;
+
   const info = await sendWithFallback({
     from: config.from,
     to,
+    ...(envelope ? { envelope } : {}),
+    ...(resolvedReplyTo ? { replyTo: resolvedReplyTo } : {}),
     subject,
     html,
     text,
-    attachments: logoAttachment()
+    attachments: combinedAttachments
   });
   const accepted = Array.isArray(info.accepted) ? info.accepted.length : 0;
   const rejected = Array.isArray(info.rejected) ? info.rejected.length : 0;
@@ -134,6 +281,10 @@ async function dispatchCampaignMail({ to, subject, html, text }) {
     accepted,
     rejected
   };
+}
+
+async function dispatchCampaignMail(payload) {
+  return dispatchMail(payload);
 }
 
 function isRetryableError(error) {
@@ -289,8 +440,11 @@ async function sendTestEmail({ to, subject, content, variables }) {
 }
 
 module.exports = {
+  smtpConfig,
   isProviderConfigured,
   getProviderStatus,
+  verifyConnection,
+  dispatchMail,
   dispatchCampaignMail,
   processMailQueue,
   startMailWorker,

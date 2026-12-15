@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useParams, Link } from 'react-router-dom';
 import { 
   ShieldCheck, 
@@ -198,7 +198,7 @@ export default function StudentVerify() {
 
   const isLandscape = docType === 'certificate';
   const baseWidth = isLandscape ? 1414 : 850;
-  const baseHeight = docType === 'certificate' ? 1000 : docType === 'attendance' ? 1202 : 1277;
+  const baseHeight = isLandscape ? 1000 : 1202;
   const availWidth = Math.max(280, containerWidth - 32);
   const fitScale = Math.min(1, Math.max(0.15, availWidth / baseWidth));
   const effectiveScale = fitScale;
@@ -275,7 +275,7 @@ export default function StudentVerify() {
           id: s.id || s.studentId,
           studentId: s.studentId || s.id,
           registerNumber: s.registerNumber || s.registerNo || '',
-          project: s.project || '',
+          project: s.project || findStudentOrCertificate(cleanId)?.project || '',
           name: s.name,
           email: s.email || '',
           role: s.role || '',

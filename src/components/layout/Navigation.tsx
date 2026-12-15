@@ -8,7 +8,7 @@ import MobileNativeMenu from './MobileNativeMenu';
 import ServicesMegaMenu from './ServicesMegaMenu';
 import CoursesMegaMenu from './CoursesMegaMenu';
 import UpskillMegaMenu from './UpskillMegaMenu';
-import atidetoLogo from '@/assets/atideto/logo.png';
+import atidetoLogo from '@/assets/atideto/email-logo.png';
 import atidetoWordmark from '@/assets/atideto/atideto.png';
 import { preloadRoute } from '@/utils/preload';
 

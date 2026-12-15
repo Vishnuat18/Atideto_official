@@ -1,16 +1,8 @@
 import React, { useMemo } from 'react';
 import {
-  Wallet,
-  FileSpreadsheet,
-  TrendingUp,
-  TrendingDown,
   ArrowUpRight,
   ArrowDownRight,
   Clock,
-  CheckCircle2,
-  AlertTriangle,
-  Plus,
-  ExternalLink,
 } from 'lucide-react';
 import type { RevenueRecord, ExpenseRecord } from '@/lib/financeTypes';
 import { calculateRevenueTotals, calculateExpenseTotals, formatCurrency, formatCurrencyCompact, getPeriodLabel } from '@/lib/financeCalculations';
@@ -68,103 +60,89 @@ export function FinanceOverview({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Total Revenue</span>
-            <div className="p-1.5 rounded-lg bg-emerald-100">
-              <Wallet className="text-emerald-600" size={14} />
-            </div>
+            <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Total Revenue</span>
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
           </div>
-          <div className="text-3xl font-black text-[#0F172A]">{formatCurrency(revenueTotals.total)}</div>
-          <div className="flex items-center gap-1.5 text-[12.5px] text-[#64748B]">
-            <span>Confirmed: {formatCurrency(revenueTotals.confirmed)}</span>
+          <div className="mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">{formatCurrency(revenueTotals.total)}</div>
+          <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500 tabular-nums">
+            <span>Confirmed {formatCurrency(revenueTotals.confirmed)}</span>
             {revenueTotals.refunded > 0 && (
-              <span className="text-red-600">Refunded: {formatCurrency(revenueTotals.refunded)}</span>
+              <span className="text-rose-600">· Refunded {formatCurrency(revenueTotals.refunded)}</span>
             )}
           </div>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-2">
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Total Expenses</span>
-            <div className="p-1.5 rounded-lg bg-red-100">
-              <FileSpreadsheet className="text-red-600" size={14} />
-            </div>
+            <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Approved Expenses</span>
+            <span className="h-2 w-2 rounded-full bg-rose-500" />
           </div>
-          <div className="text-3xl font-black text-[#0F172A]">{formatCurrency(expenseTotals.approved)}</div>
-          <div className="flex items-center gap-1.5 text-[12.5px] text-[#64748B]">
-            <span>Approved: {formatCurrency(expenseTotals.approved)}</span>
+          <div className="mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">{formatCurrency(expenseTotals.approved)}</div>
+          <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500 tabular-nums">
+            <span>Approved {formatCurrency(expenseTotals.approved)}</span>
             {expenseTotals.pending > 0 && (
-              <span className="text-amber-600">Pending: {formatCurrency(expenseTotals.pending)}</span>
+              <span className="text-amber-600">· Pending {formatCurrency(expenseTotals.pending)}</span>
             )}
           </div>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-2">
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Net Profit</span>
-            <div className={`p-1.5 rounded-lg ${netProfit >= 0 ? 'bg-emerald-100' : 'bg-red-100'}`}>
-              {netProfit >= 0 ? (
-                <TrendingUp className="text-emerald-600" size={14} />
-              ) : (
-                <TrendingDown className="text-red-600" size={14} />
-              )}
-            </div>
+            <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Operational Net Cash</span>
+            <span className={`h-2 w-2 rounded-full ${netProfit >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
           </div>
-          <div className={`text-3xl font-black ${netProfit >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+          <div className={`mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums ${netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
             {netProfit >= 0 ? '+' : ''}{formatCurrency(netProfit)}
           </div>
-          <div className="flex items-center gap-1.5 text-[12.5px] text-[#64748B]">
-            <span>Margin: {profitMargin}%</span>
-            <span>Period: {period.label}</span>
+          <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500 tabular-nums">
+            <span>{profitMargin}% margin</span>
+            <span>· {period.label}</span>
           </div>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-2">
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Collection Rate</span>
-            <div className="p-1.5 rounded-lg bg-blue-100">
-              <TrendingUp className="text-blue-600" size={14} />
-            </div>
+            <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Revenue Share</span>
+            <span className="h-2 w-2 rounded-full bg-neutral-950" />
           </div>
-          <div className="text-3xl font-black text-[#0F172A]">
-            {revenueTotals.total > 0 
+          <div className="mt-2 font-heading text-2xl font-semibold tracking-tight tabular-nums text-neutral-950">
+            {revenueTotals.confirmed + expenseTotals.approved > 0 
               ? `${((revenueTotals.confirmed / (revenueTotals.confirmed + expenseTotals.approved)) * 100).toFixed(1)}%`
               : '0%'}
           </div>
-          <div className="text-[12.5px] text-[#64748B]">
-            {revenueTotals.confirmed + expenseTotals.approved} transactions
+          <div className="mt-1 text-xs text-neutral-500 tabular-nums">
+            Student Fees {formatCurrency(studentFeeCollected)} · CRM {formatCurrency(clientRevenueReceived)}
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-sm text-[#0F172A]">Revenue by Source</h3>
-          </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="space-y-3 rounded-xl border border-neutral-200/80 bg-white p-5">
+          <h3 className="font-heading text-sm font-semibold text-neutral-950">Revenue by Source</h3>
           <div className="space-y-3">
             <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-[#64748B]">Internship Revenue</span>
-                <span className="font-bold text-[#0F172A]">{formatCurrency(revenueTotals.internship)}</span>
+              <div className="mb-1 flex justify-between text-xs tabular-nums">
+                <span className="text-neutral-500">Internship Revenue</span>
+                <span className="font-semibold text-neutral-950">{formatCurrency(revenueTotals.internship)}</span>
               </div>
-              <div className="h-2 bg-[#E2E8F0] rounded-full overflow-hidden">
+              <div className="h-1.5 overflow-hidden rounded-full bg-neutral-100">
                 <div 
-                  className="h-full bg-emerald-600 rounded-full transition-all duration-500"
+                  className="h-full rounded-full bg-emerald-600 transition-all duration-500"
                   style={{ width: revenueTotals.total > 0 ? `${(revenueTotals.internship / revenueTotals.total) * 100}%` : '0%' }}
                 />
               </div>
             </div>
             <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-[#64748B]">Service Revenue</span>
-                <span className="font-bold text-[#0F172A]">{formatCurrency(revenueTotals.service)}</span>
+              <div className="mb-1 flex justify-between text-xs tabular-nums">
+                <span className="text-neutral-500">Service Revenue</span>
+                <span className="font-semibold text-neutral-950">{formatCurrency(revenueTotals.service)}</span>
               </div>
-              <div className="h-2 bg-[#E2E8F0] rounded-full overflow-hidden">
+              <div className="h-1.5 overflow-hidden rounded-full bg-neutral-100">
                 <div 
-                  className="h-full bg-blue-600 rounded-full transition-all duration-500"
+                  className="h-full rounded-full bg-neutral-900 transition-all duration-500"
                   style={{ width: revenueTotals.total > 0 ? `${(revenueTotals.service / revenueTotals.total) * 100}%` : '0%' }}
                 />
               </div>
@@ -172,68 +150,65 @@ export function FinanceOverview({
           </div>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-sm text-[#0F172A]">Expenses by Category</h3>
-          </div>
-          <div className="space-y-2">
+        <div className="space-y-3 rounded-xl border border-neutral-200/80 bg-white p-5">
+          <h3 className="font-heading text-sm font-semibold text-neutral-950">Expenses by Category</h3>
+          <div className="space-y-2.5">
             {expenseTotals.byCategory.length > 0 ? (
               expenseTotals.byCategory.slice(0, 5).map(cat => (
                 <div key={cat.category}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-[#64748B] truncate pr-2">{cat.category}</span>
-                    <span className="font-bold text-[#0F172A]">{formatCurrency(cat.total)}</span>
+                  <div className="mb-1 flex justify-between text-xs tabular-nums">
+                    <span className="truncate pr-2 text-neutral-500">{cat.category}</span>
+                    <span className="font-semibold text-neutral-950">{formatCurrency(cat.total)}</span>
                   </div>
-                  <div className="h-1.5 bg-[#E2E8F0] rounded-full overflow-hidden">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-neutral-100">
                     <div 
-                      className="h-full bg-slate-600 rounded-full transition-all duration-500"
+                      className="h-full rounded-full bg-neutral-700 transition-all duration-500"
                       style={{ width: expenseTotals.approved > 0 ? `${(cat.total / expenseTotals.approved) * 100}%` : '0%' }}
                     />
                   </div>
                 </div>
               ))
             ) : (
-              <p className="text-xs text-[#64748B] text-center py-4">No approved expenses in this period</p>
+              <p className="py-4 text-center text-xs text-neutral-500">No approved expenses in this period</p>
             )}
           </div>
         </div>
       </div>
 
-      <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h3 className="font-bold text-sm text-[#0F172A]">Recent Transactions</h3>
-          <span className="text-xs text-[#64748B]">{recentTransactions.length} most recent</span>
+      <div className="overflow-hidden rounded-xl border border-neutral-200/80 bg-white">
+        <div className="flex flex-col justify-between gap-2 border-b border-neutral-200/80 px-5 py-3.5 sm:flex-row sm:items-center">
+          <h3 className="font-heading text-sm font-semibold text-neutral-950">Recent Transactions</h3>
+          <span className="text-xs font-medium text-neutral-500 tabular-nums">{recentTransactions.length} entries</span>
         </div>
         
         {recentTransactions.length === 0 ? (
-          <div className="text-center py-8 text-[#64748B]">
-            <Clock className="mx-auto text-3xl mb-2 opacity-50" />
-            <p className="font-medium">No transactions in this period</p>
-            <p className="text-xs mt-1">Add revenue or expenses to get started</p>
+          <div className="py-10 text-center text-neutral-500">
+            <Clock className="mx-auto mb-2 opacity-40" size={20} />
+            <p className="text-sm font-medium text-neutral-700">No transactions in this period</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-xs">
               <thead>
-                <tr className="border-b border-[#E2E8F0] text-[#64748B] font-bold text-[12.5px] uppercase tracking-wider">
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4">Description</th>
-                  <th className="py-3 px-4">Source / Category</th>
-                  <th className="py-3 px-4">Amount</th>
-                  <th className="py-3 px-4">Method</th>
-                  <th className="py-3 px-4">Status</th>
+                <tr className="border-b border-neutral-200/80 bg-neutral-50/70 text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
+                  <th className="px-4 py-2.5">Date</th>
+                  <th className="px-4 py-2.5">Type</th>
+                  <th className="px-4 py-2.5">Party / Title</th>
+                  <th className="px-4 py-2.5">Source / Category</th>
+                  <th className="px-4 py-2.5">Amount</th>
+                  <th className="px-4 py-2.5">Method</th>
+                  <th className="px-4 py-2.5">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F1F5F9]">
+              <tbody className="divide-y divide-neutral-100">
                 {recentTransactions.map((tx, idx) => (
-                  <tr key={idx} className="hover:bg-[#F8FAFC] transition">
-                    <td className="py-3 px-4 font-mono text-slate-500">{tx.displayDate}</td>
-                    <td className="py-3 px-4">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11.5px] font-bold ${
+                  <tr key={idx} className="transition hover:bg-neutral-50/70">
+                    <td className="px-4 py-3 font-mono text-neutral-500 tabular-nums">{tx.displayDate}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                         tx.type === 'revenue' 
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                          : 'bg-red-50 text-red-800 border border-red-200'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700' 
+                          : 'border-rose-200 bg-rose-50 text-rose-700'
                       }`}>
                         {tx.type === 'revenue' ? (
                           <>
@@ -248,25 +223,25 @@ export function FinanceOverview({
                         )}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-bold text-[#0F172A]">{tx.payer}</td>
-                    <td className="py-3 px-4 text-slate-700">
+                    <td className="px-4 py-3 font-medium text-neutral-950">{tx.payer}</td>
+                    <td className="px-4 py-3 text-neutral-600">
                       {tx.type === 'revenue' 
                         ? (tx.source === 'internship' ? 'Internship' : 'Service')
                         : tx.category}
                     </td>
-                    <td className="py-3 px-4 font-bold text-sm">
+                    <td className="px-4 py-3 text-sm font-semibold tabular-nums">
                       {tx.type === 'revenue' 
                         ? <span className="text-emerald-700">+{formatCurrency(tx.amount)}</span>
-                        : <span className="text-red-700">-{formatCurrency(tx.amount)}</span>}
+                        : <span className="text-rose-700">-{formatCurrency(tx.amount)}</span>}
                     </td>
-                    <td className="py-3 px-4 text-slate-600">{tx.method || '-'}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[11.5px] font-bold ${
+                    <td className="px-4 py-3 text-neutral-500">{tx.method || '-'}</td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                         tx.status === 'confirmed' || tx.status === 'approved'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                           : tx.status === 'pending_review'
-                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                          : 'bg-red-50 text-red-800 border border-red-200'
+                          ? 'border-amber-200 bg-amber-50 text-amber-700'
+                          : 'border-rose-200 bg-rose-50 text-rose-700'
                       }`}>
                         {tx.status.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}
                       </span>

@@ -1,165 +1,152 @@
 import { useState, useEffect } from 'react';
-import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase';
+import { clearAuthToken, hasAuthToken, parseAuthTokenPayload, getAuthToken, storeAuthToken } from '@/lib/authToken';
 
 export interface User {
   uid: string;
   name: string;
   email: string | null;
   role: string;
+  memberId?: string | null;
+  financeRole?: string | null;
   provider?: string;
 }
 
-const ADMIN_EMAILS = [
-  'admin@atideto.in',
-  'sam@atideto.in',
-  'neevas@atideto.in',
-  'vishnu@atideto.in',
-  'kiran@atideto.in',
-  'yogesh@atideto.in',
-  'sanjay@atideto.in',
-  'sachin@atideto.in',
-  'vishnurajan24766@gmail.com'
-];
-
 export function checkIsAdmin(email?: string | null, explicitRole?: string | null): boolean {
-  if (explicitRole === 'admin') return true;
+  const roleLower = String(explicitRole || '').toLowerCase();
+  if (roleLower === 'admin' || roleLower === 'staff') return true;
   const clean = (email || '').toLowerCase().trim();
   if (!clean) return false;
   if (clean.endsWith('@atideto.in')) return true;
-  if (ADMIN_EMAILS.includes(clean)) return true;
   return false;
 }
 
 function normalizeUserRecord(raw: any): User | null {
-  if (!raw) return null;
-  const email = (raw.email || '').toLowerCase().trim();
-  const mode = typeof window !== 'undefined' ? localStorage.getItem('atideto_dashboard_mode') : null;
-  const isAdmin = checkIsAdmin(email, raw.role) || mode === 'admin';
+  if (!raw || typeof raw !== 'object') return null;
+  const tokenPayload = parseAuthTokenPayload(getAuthToken());
+  const email = String(tokenPayload?.email || raw.email || '').toLowerCase().trim();
+  const explicitRole = String(tokenPayload?.role || raw.role || 'student').toLowerCase().trim();
+  const isPrivileged = explicitRole === 'admin' || explicitRole === 'staff' || checkIsAdmin(email, explicitRole);
+
   return {
-    uid: raw.uid || (isAdmin ? 'usr-admin-01' : 'usr-student'),
-    name: raw.name || (email ? email.split('@')[0] : 'User'),
-    email: raw.email || null,
-    role: isAdmin ? 'admin' : (raw.role || 'student'),
-    provider: raw.provider || 'local'
+    uid: String(tokenPayload?.uid || raw.uid || 'usr-student'),
+    name: String(tokenPayload?.name || raw.name || (email ? email.split('@')[0] : 'User')),
+    email: email || (typeof raw.email === 'string' ? raw.email : null),
+    role: explicitRole === 'staff' ? 'staff' : isPrivileged ? 'admin' : 'student',
+    memberId: tokenPayload?.memberId ?? raw.memberId ?? null,
+    financeRole: tokenPayload?.financeRole ?? raw.financeRole ?? null,
+    provider: typeof raw.provider === 'string' ? raw.provider : 'sql'
   };
 }
 
-export function useAuth() {
-  const [user, setUser] = useState<User | null>(() => {
-    try {
-      const saved = localStorage.getItem('atideto_sql_user');
-      if (saved) return normalizeUserRecord(JSON.parse(saved));
-    } catch(e) { /* ignore */ }
-    return null;
-  });
-  // If user is already cached in localStorage, do not block page render with full screen loader
-  const [loading, setLoading] = useState(() => {
-    try {
-      return !localStorage.getItem('atideto_sql_user');
-    } catch (e) {
-      return true;
+function readVerifiedStoredUser(): User | null {
+  try {
+    if (!hasAuthToken()) {
+      return null;
     }
-  });
+    const saved = localStorage.getItem('atideto_sql_user');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      const normalized = normalizeUserRecord(parsed);
+      if (normalized) return normalized;
+    }
+    const payload = parseAuthTokenPayload(getAuthToken());
+    if (payload && payload.email) {
+      return normalizeUserRecord(payload);
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+export function useAuth() {
+  const [user, setUser] = useState<User | null>(() => readVerifiedStoredUser());
+  const [loading, setLoading] = useState<boolean>(() => !readVerifiedStoredUser() && false);
 
   useEffect(() => {
-    // Safety fallback: Never keep loading stuck permanently
-    const safetyTimer = setTimeout(() => {
-      setLoading(false);
-    }, 800);
+    let cancelled = false;
+    let firebaseUnsubscribe: (() => void) | null = null;
 
-    // Listen for custom storage events (e.g. SQL login from login page)
     const handleStorageChange = () => {
-      try {
-        const saved = localStorage.getItem('atideto_sql_user');
-        if (saved) {
-          setUser(normalizeUserRecord(JSON.parse(saved)));
-          setLoading(false);
-          return;
-        }
-      } catch(e) { /* ignore */ }
+      const savedUser = readVerifiedStoredUser();
+      setUser(savedUser);
+      setLoading(false);
     };
 
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('atideto_auth_change', handleStorageChange);
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      clearTimeout(safetyTimer);
-      if (firebaseUser) {
-        // If an explicit SQL admin session is already active in localStorage, preserve it
-        try {
-          const savedStr = localStorage.getItem('atideto_sql_user');
-          if (savedStr) {
-            const savedParsed = JSON.parse(savedStr);
-            if (savedParsed && checkIsAdmin(savedParsed.email, savedParsed.role) && !checkIsAdmin(firebaseUser.email)) {
-              setUser(normalizeUserRecord(savedParsed));
+    const stored = readVerifiedStoredUser();
+    const shouldExchangeFirebase = !stored && typeof window !== 'undefined';
+
+    if (shouldExchangeFirebase) {
+      Promise.all([import('@/lib/firebase'), import('firebase/auth')])
+        .then(([{ auth }, { onAuthStateChanged }]) => {
+          if (cancelled) return;
+          firebaseUnsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+            if (cancelled) return;
+            if (!firebaseUser) {
+              setUser(readVerifiedStoredUser());
               setLoading(false);
               return;
             }
-          }
-        } catch { /* ignore */ }
-
-        let role = 'student';
-        try {
-          const docRef = doc(db, 'users', firebaseUser.uid);
-          const docSnap = await getDoc(docRef);
-          if (docSnap.exists()) {
-            role = docSnap.data().role || 'student';
-          }
-        } catch (e) {
-          console.error('Error fetching user role:', e);
-        }
-        
-        const userEmail = (firebaseUser.email || '').toLowerCase().trim();
-        if (checkIsAdmin(userEmail, role)) {
-          role = 'admin';
-        }
-        
-        const authenticatedUser: User = {
-          uid: firebaseUser.uid,
-          name: firebaseUser.displayName || (firebaseUser.email ? firebaseUser.email.split('@')[0] : 'User'),
-          email: firebaseUser.email,
-          role: role,
-          provider: 'google'
-        };
-
-        const normalized = normalizeUserRecord(authenticatedUser)!;
-        setUser(normalized);
-        localStorage.setItem('atideto_sql_user', JSON.stringify(normalized));
-        if (normalized.role === 'admin') {
-          localStorage.setItem('atideto_dashboard_mode', 'admin');
-        }
-      } else {
-        // If not firebase, check if SQL user is saved
-        try {
-          const saved = localStorage.getItem('atideto_sql_user');
-          if (saved) {
-            setUser(normalizeUserRecord(JSON.parse(saved)));
-          } else {
-            setUser(null);
-          }
-        } catch (e) {
-          setUser(null);
-        }
-      }
-      setLoading(false);
-    });
+            // Only bridge Firebase session if we don't already have a valid server token
+            if (!hasAuthToken()) {
+              try {
+                const idToken = await firebaseUser.getIdToken();
+                const res = await fetch('/api/auth/firebase-session', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ idToken })
+                });
+                const data = await res.json();
+                if (data?.success && data?.token && !data.requires2fa) {
+                  storeAuthToken(data.token);
+                  const norm = normalizeUserRecord(data.user);
+                  if (norm) {
+                    localStorage.setItem('atideto_sql_user', JSON.stringify(norm));
+                    setUser(norm);
+                  }
+                }
+              } catch {
+                /* keep unauthenticated until explicit login */
+              }
+            } else {
+              setUser(readVerifiedStoredUser());
+            }
+            setLoading(false);
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }
 
     return () => {
-      clearTimeout(safetyTimer);
+      cancelled = true;
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('atideto_auth_change', handleStorageChange);
-      unsubscribe();
+      if (firebaseUnsubscribe) firebaseUnsubscribe();
     };
   }, []);
 
   const logout = async () => {
-    localStorage.removeItem('atideto_sql_user');
-    localStorage.removeItem('atideto_dashboard_mode');
+    clearAuthToken();
     try {
+      localStorage.removeItem('atideto_sql_user');
+      localStorage.removeItem('atideto_dashboard_mode');
+    } catch {
+      /* ignore */
+    }
+    try {
+      const [{ auth }, { signOut: firebaseSignOut }] = await Promise.all([
+        import('@/lib/firebase'),
+        import('firebase/auth')
+      ]);
       await firebaseSignOut(auth);
-    } catch(e) { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     setUser(null);
     window.dispatchEvent(new Event('atideto_auth_change'));
   };

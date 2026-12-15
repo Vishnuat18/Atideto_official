@@ -13,8 +13,15 @@ import type { ExpenseRecord, RevenueRecord } from './financeTypes';
 
 const RTDB_BASE = ((import.meta.env?.VITE_FIREBASE_DATABASE_URL as string) || 'https://nitha-8f9f4-default-rtdb.firebaseio.com').replace(/\/+$/, '') + '/erp_live';
 
+const CLIENT_SESSION_ID =
+  typeof window !== 'undefined'
+    ? `tab-${Math.random().toString(36).slice(2, 9)}-${Date.now().toString(36)}`
+    : 'ssr';
+
 interface CloudMeta {
   lastSync: number;
+  lastUpdatedEntity?: string;
+  syncOrigin?: string;
   syncedBy?: string;
   version?: number;
 }
@@ -44,12 +51,15 @@ export async function fetchCloudStudents(): Promise<StudentCohortRecord[] | null
       // local/canonical snapshot — doing so reverts edits made on any device
       // (previously new students using the default 2026-10-25 dates triggered
       // a full overwrite with the 21 canonical records).
+      // Never swap the stable internal ID with the register/roll number. Doing so
+      // broke updates and created duplicate records (the same student appeared
+      // under two different IDs after a QR import).
       const cleaned = list.map(s => ({
         ...s,
-        id: s.registerNumber || s.studentId || s.id,
-        studentId: s.registerNumber || s.studentId || s.id,
-        registerNumber: s.registerNumber || s.id,
-        college: 'Mahendra College of Engineering',
+        id: s.id || s.studentId || s.registerNumber,
+        studentId: s.studentId || s.id || s.registerNumber,
+        registerNumber: s.registerNumber || s.id || s.studentId,
+        college: s.college !== undefined && s.college !== null ? String(s.college).trim() : '',
         degree: s.degree || 'B.Tech Information Technology',
         tools: Array.isArray(s.tools) ? s.tools : ['React', 'Node.js', 'Express', 'MongoDB'],
         area: Array.isArray(s.area) ? s.area : ['Full Stack', 'Web Development'],
@@ -125,7 +135,22 @@ export async function saveCloudStudent(studentId: string, updates: Partial<Stude
       currentStudents = getStoredStudents();
     }
 
-    const idx = currentStudents.findIndex(s => s.id === studentId || s.studentId === studentId);
+    const cleanTargetId = studentId.trim().toLowerCase();
+    const cleanTargetEmail = (updates.email || '').trim().toLowerCase();
+    const cleanTargetReg = (updates.registerNumber || '').trim().toLowerCase();
+    const hasRealReg = Boolean(cleanTargetReg && !/^at-/i.test(cleanTargetReg) && !/^usr/i.test(cleanTargetReg));
+    const idx = currentStudents.findIndex(s => {
+      const sId = (s.id || '').trim().toLowerCase();
+      const sStudentId = (s.studentId || '').trim().toLowerCase();
+      const sEmail = (s.email || '').trim().toLowerCase();
+      const sReg = (s.registerNumber || '').trim().toLowerCase();
+      return (
+        sId === cleanTargetId ||
+        sStudentId === cleanTargetId ||
+        Boolean(cleanTargetEmail && sEmail === cleanTargetEmail) ||
+        Boolean(hasRealReg && (sReg === cleanTargetReg || sId === cleanTargetReg || sStudentId === cleanTargetReg))
+      );
+    });
     let updatedList: StudentCohortRecord[];
 
     if (idx >= 0) {
@@ -144,7 +169,7 @@ export async function saveCloudStudent(studentId: string, updates: Partial<Stude
         name: updates.name || 'Enrolled Student',
         email: updates.email || '',
         phone: updates.phone || '',
-        college: updates.college || 'Mahendra College of Engineering',
+        college: updates.college ? String(updates.college).trim() : '',
         degree: updates.degree || 'B.Tech Information Technology',
         gradYear: updates.gradYear || '2027',
         course: updates.course || updates.domain || 'Full Stack Web Development',
@@ -162,12 +187,13 @@ export async function saveCloudStudent(studentId: string, updates: Partial<Stude
         offerNo: updates.offerNo || fallbackDocumentIds.offerNo,
         attendanceCertId: updates.attendanceCertId || fallbackDocumentIds.attendanceCertId,
         issueDate: updates.issueDate || updates.startDate || '2026-10-25',
+        createdAt: updates.createdAt || new Date().toISOString(),
         status: (updates.status as any) || 'active',
         tools: updates.tools || ['React', 'Node.js', 'Express', 'MongoDB'],
         area: updates.area || ['Full Stack', 'Web Development'],
         ...updates
       } as StudentCohortRecord;
-      updatedList = [...currentStudents, newRec];
+      updatedList = [newRec, ...currentStudents];
     }
 
     // 2. Put updated list to cloud
@@ -420,16 +446,38 @@ async function touchCloudMeta(entity: string) {
       body: JSON.stringify({
         lastSync: Date.now(),
         lastUpdatedEntity: entity,
+        syncOrigin: CLIENT_SESSION_ID,
         syncedBy: 'admin@atideto.in'
       })
     });
   } catch { /* ignore */ }
 }
 
+async function fetchDeltaEntity(entity?: string) {
+  switch (entity) {
+    case 'students':
+      return { students: await fetchCloudStudents().catch(() => null) };
+    case 'clients':
+      return { clients: await fetchCloudClients().catch(() => null) };
+    case 'staff':
+      return { staff: await fetchCloudStaff().catch(() => null) };
+    case 'registrations':
+      return { registrations: await fetchCloudRegistrations().catch(() => null) };
+    case 'payments':
+      return { payments: await fetchCloudPayments().catch(() => null) };
+    case 'expenses':
+      return { expenses: await fetchCloudExpenses().catch(() => null) };
+    case 'revenue':
+      return { revenue: await fetchCloudRevenue().catch(() => null) };
+    default:
+      return syncAllCloudData();
+  }
+}
+
 /**
  * Live Cloud Sync listener:
- * Polls every 6 seconds and listens to focus & visibilitychange events.
- * Executes callback whenever a newer update is detected on another device.
+ * Polls every 30s only while visible and skips self-originated updates.
+ * Fetches only the changed collection when remote changes are detected.
  */
 export function subscribeToCloudSync(onSync: (data: any) => void) {
   if (typeof window === 'undefined') return () => {};
@@ -439,8 +487,9 @@ export function subscribeToCloudSync(onSync: (data: any) => void) {
   let lastCheckTime = 0;
 
   const checkForUpdates = async () => {
+    if (document.visibilityState === 'hidden') return;
     const now = Date.now();
-    if (isChecking || (now - lastCheckTime < 8000)) return;
+    if (isChecking || (now - lastCheckTime < 12000)) return;
     lastCheckTime = now;
     isChecking = true;
     try {
@@ -448,32 +497,31 @@ export function subscribeToCloudSync(onSync: (data: any) => void) {
       if (metaRes.ok) {
         const meta: CloudMeta = await metaRes.json();
         if (meta && meta.lastSync) {
-          // On first run, record the current timestamp without triggering an immediate full re-render
           if (lastKnownSync === null) {
             lastKnownSync = meta.lastSync;
             return;
           }
           if (meta.lastSync > lastKnownSync) {
             lastKnownSync = meta.lastSync;
-            const freshData = await syncAllCloudData();
+            if (meta.syncOrigin === CLIENT_SESSION_ID) {
+              return;
+            }
+            const freshData = await fetchDeltaEntity(meta.lastUpdatedEntity);
             onSync(freshData);
           }
         }
       }
-    } catch (err) {
+    } catch {
       // Ignore background transient network hiccups
     } finally {
       isChecking = false;
     }
   };
 
-  // Initial check on mount to initialize lastKnownSync
   checkForUpdates();
 
-  // Gentle periodic polling every 15 seconds (never causes 1-second UI loops)
-  const interval = setInterval(checkForUpdates, 15000);
+  const interval = setInterval(checkForUpdates, 30000);
 
-  // Sync on tab focus or screen unlock
   const handleFocus = () => {
     if (document.visibilityState === 'visible') {
       checkForUpdates();

@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import LadoAvatar from './LadoAvatar';
-import LadoChatModal from './LadoChatModal';
+
+const LadoChatModal = lazy(() => import('./LadoChatModal'));
 
 export default function LadoBot() {
   const [isOpen, setIsOpen] = useState(false);
@@ -42,7 +43,11 @@ export default function LadoBot() {
   return (
     <>
       {/* Lado Interactive Chat Popup */}
-      <LadoChatModal isOpen={isOpen} onClose={() => setIsOpen(false)} />
+      {isOpen && (
+        <Suspense fallback={null}>
+          <LadoChatModal isOpen={isOpen} onClose={() => setIsOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Floating Lado Trigger Widget (Smoothly fades out when drawer is open) */}
       <AnimatePresence>

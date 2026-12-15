@@ -187,13 +187,58 @@ async function mailRequest<T>(
   return data as T;
 }
 
+export interface SendOfferLetterPayload {
+  studentName: string;
+  email: string;
+  collegeName?: string;
+  domain: string;
+  duration?: string;
+  startDate?: string;
+  endDate?: string;
+  mode?: string;
+  offerLetterNo: string;
+  issueDate?: string;
+  salutation?: string;
+  subject?: string;
+  message?: string;
+  pdfBase64: string;
+  pdfFilename: string;
+}
+
 export const mailApi = {
   getStats: () => mailRequest<{ success: true; stats: MailStats }>('/stats'),
 
-  getProviderStatus: () =>
-    mailRequest<{ success: true; provider: { configured: boolean; host: string; port: number | null; from: string; mode: string } }>(
-      '/provider-status'
-    ),
+  getProviderStatus: (options?: { verify?: boolean }) =>
+    mailRequest<{
+      success: true;
+      provider: {
+        configured: boolean;
+        provider?: string;
+        host: string;
+        port: number | null;
+        from: string;
+        user?: string;
+        mode: string;
+        verified?: boolean;
+        verifyError?: string;
+      };
+    }>('/provider-status', {
+      query: options?.verify ? { verify: 'true' } : undefined
+    }),
+
+  sendOfferLetter: (payload: SendOfferLetterPayload) =>
+    mailRequest<{
+      success: true;
+      email: string;
+      offerLetterNo: string;
+      messageId: string;
+      response: string;
+      accepted: number;
+      rejected: number;
+    }>('/offer-letters/send', {
+      method: 'POST',
+      body: payload
+    }),
 
   renderPreview: (payload: { subject: string; content: MailContent }) =>
     mailRequest<{ success: true; html: string; text: string }>('/render', { method: 'POST', body: payload }),

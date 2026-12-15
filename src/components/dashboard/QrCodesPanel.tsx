@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Send,
   Trash2,
   UserPlus,
   Users,
@@ -27,13 +28,18 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import SendQrOfferLettersModal from './SendQrOfferLettersModal';
+
 import {
   addStudentToRegistry,
+  getStoredStudents,
   saveStoredStudents,
   updateStudentInRegistry,
   type StudentCohortRecord
 } from '@/lib/certificateStore';
+import { getStudentPaidAmount } from '@/lib/studentSorting';
 import { saveCloudStudents } from '@/lib/cloudSync';
+import { syncStudentToSqlApi, updateStudentInDb } from '@/lib/api';
 import { formatStudentName } from '@/lib/nameFormatter';
 import {
   buildQrPosterDataUrl,
@@ -48,6 +54,7 @@ import {
   fetchQrCampaigns,
   fetchQrSubmissions,
   getQrFormUrl,
+  importQrCampaignSubmissionsApi,
   markQrSubmissionImported,
   submitQrForm,
   updateQrSubmission,
@@ -56,7 +63,6 @@ import {
 } from '@/lib/qrStore';
 import {
   calculateAutomaticEndDate,
-  calculateDurationFromDates,
   DEGREE_OPTIONS,
   SPECIALIZATION_OPTIONS
 } from '@/constants/registrationOptions';
@@ -97,7 +103,7 @@ const emptyManualStudentForm = (campaign?: QrCampaign | null): ManualStudentForm
   const start = campaign?.startDate || new Date().toISOString().slice(0, 10);
   const end =
     campaign?.endDate || calculateAutomaticEndDate(start, campaign?.duration || '30 Days');
-  const dur = campaign?.duration || calculateDurationFromDates(start, end);
+  const dur = campaign?.duration || '30 Days';
   return {
     fullName: '',
     gender: 'Male',
@@ -124,22 +130,87 @@ function formatRupees(value?: number): string {
   return `₹${num.toLocaleString('en-IN')}`;
 }
 
+function formatShortDate(value?: string): string {
+  if (!value) return '';
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return value;
+  return dt.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+}
+
+function getCollegeMonogram(name?: string): string {
+  const clean = String(name || '').trim();
+  if (!clean) return 'QR';
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function inferDomainSkills(domain?: string): { tools: string[]; area: string[] } {
+  const lower = String(domain || '').toLowerCase();
+  if (lower.includes('ui') && lower.includes('ux')) {
+    return { tools: ['Figma', 'Adobe XD', 'Framer', 'Prototyping'], area: ['UI Design', 'UX Research'] };
+  }
+  if (lower.includes('data science') || lower.includes('machine learning') || lower.includes('ai')) {
+    return { tools: ['Python', 'Pandas', 'Scikit-Learn', 'Jupyter'], area: ['Data Science', 'Machine Learning'] };
+  }
+  if (lower.includes('data anal')) {
+    return { tools: ['Python', 'SQL', 'Power BI', 'Excel'], area: ['Data Analytics', 'Business Intelligence'] };
+  }
+  if (lower.includes('python')) {
+    return { tools: ['Python', 'Django', 'FastAPI', 'PostgreSQL'], area: ['Backend Systems', 'Python Development'] };
+  }
+  if (lower.includes('java') && !lower.includes('script')) {
+    return { tools: ['Java', 'Spring Boot', 'MySQL', 'REST APIs'], area: ['Enterprise Java', 'Backend Engineering'] };
+  }
+  if (lower.includes('cyber') || lower.includes('security')) {
+    return { tools: ['Kali Linux', 'Wireshark', 'OWASP ZAP', 'Nmap'], area: ['Cyber Security', 'Network Defense'] };
+  }
+  if (lower.includes('cloud') || lower.includes('devops')) {
+    return { tools: ['AWS', 'Docker', 'Kubernetes', 'Terraform'], area: ['Cloud Architecture', 'DevOps'] };
+  }
+  if (lower.includes('mobile') || lower.includes('flutter') || lower.includes('android')) {
+    return { tools: ['Flutter', 'React Native', 'Firebase', 'REST APIs'], area: ['Mobile Apps', 'Cross-Platform'] };
+  }
+  return { tools: ['React', 'Node.js', 'Express', 'MongoDB'], area: ['Full Stack', 'Web Development'] };
+}
+
+function extractFourDigitYear(batchLabel?: string): string {
+  const match = String(batchLabel || '').match(/\b(20\d{2})\b/);
+  return match ? match[1] : '';
+}
+
 function toStudentRecord(
   sub: QrSubmission,
   amount?: number,
-  options?: { batchLabel?: string; startDate?: string; endDate?: string; duration?: string }
+  options?: {
+    batchLabel?: string;
+    startDate?: string;
+    endDate?: string;
+    duration?: string;
+    fallbackCollegeName?: string;
+  }
 ): Partial<StudentCohortRecord> {
   const id = sub.studentId || `AT-QR-${sub.id.toUpperCase()}`;
   const batchLabel = options?.batchLabel || sub.academicBatch || '';
-  const batchEnd = batchLabel.split(/[-–/]/).pop()?.trim() || '';
+  const gradYear = extractFourDigitYear(batchLabel);
   const fee = Number(amount ?? sub.amount);
   const hasFee = Number.isFinite(fee) && fee > 0;
   const start = options?.startDate || sub.startDate || '';
   const end = options?.endDate || sub.endDate || '';
-  const dur =
-    options?.duration ||
-    sub.duration ||
-    (start && end ? calculateDurationFromDates(start, end) : '');
+  const dur = options?.duration || sub.duration || '';
+  const parsedAtt = Number(sub.attendancePct);
+  const attendance =
+    sub.attendancePct !== undefined && !isNaN(parsedAtt) ? parsedAtt : 100;
+  const { tools, area } = inferDomainSkills(sub.domain);
+  const submittedCollege = String(
+    sub.collegeName || (sub as any).college || options?.fallbackCollegeName || ''
+  ).trim();
 
   return {
     id,
@@ -148,28 +219,120 @@ function toStudentRecord(
     name: sub.fullName,
     email: sub.email,
     phone: sub.phone,
-    college: sub.collegeName,
+    college: submittedCollege,
     degree: sub.degree,
     department: sub.department,
-    gradYear: batchEnd,
+    gradYear,
     academicBatch: batchLabel,
     gender: sub.gender,
+    mode: sub.mode || '',
     course: sub.domain,
     domain: sub.domain,
     startDate: start,
     endDate: end,
     duration: dur,
+    issueDate: end || start || '',
     createdAt: sub.submittedAt || new Date().toISOString(),
     mentor: 'Atideto Internship Team',
-    attendance: Number(sub.attendancePct) || 100,
+    attendance,
     score: 95,
     feePaid: '₹0',
     feeTotal: hasFee ? formatRupees(fee) : 'To Be Decided by Admin',
     paymentStatus: hasFee ? 'Payment Due' : 'Pending Admin Decision',
     status: 'active',
-    tools: ['React', 'Node.js', 'Express', 'MongoDB'],
-    area: ['Full Stack', 'Web Development']
+    ...(sub.offerNo ? { offerNo: sub.offerNo } : {}),
+    ...(sub.offerLetterSent
+      ? {
+          offerLetterStatus: 'sent' as const,
+          offerLetterDate: sub.offerLetterSentAt ? sub.offerLetterSentAt.slice(0, 10) : new Date().toISOString().slice(0, 10)
+        }
+      : {}),
+    tools,
+    area
   };
+}
+
+function applyQrSubmissionToRegistry(
+  sub: QrSubmission,
+  studentId: string,
+  amount?: number,
+  options?: {
+    batchLabel?: string;
+    startDate?: string;
+    endDate?: string;
+    duration?: string;
+    fallbackCollegeName?: string;
+  }
+): { list: StudentCohortRecord[]; record: Partial<StudentCohortRecord> } {
+  const existing = getStoredStudents().find(
+    (s) =>
+      String(s.id || '').toLowerCase() === studentId.toLowerCase() ||
+      String(s.studentId || '').toLowerCase() === studentId.toLowerCase() ||
+      (sub.email && String(s.email || '').toLowerCase() === sub.email.trim().toLowerCase())
+  );
+
+  const baseRecord = {
+    ...toStudentRecord(sub, amount, options),
+    id: studentId,
+    studentId
+  };
+  if (!existing) {
+    addStudentToRegistry(baseRecord);
+  }
+
+  const batchLabel = options?.batchLabel || sub.academicBatch || '';
+  const gradYear = extractFourDigitYear(batchLabel);
+  const start = options?.startDate || sub.startDate || '';
+  const end = options?.endDate || sub.endDate || '';
+  const dur = options?.duration || sub.duration || '';
+  const fee = Number(amount ?? sub.amount);
+  const hasFee = Number.isFinite(fee) && fee > 0;
+  const parsedAtt = Number(sub.attendancePct);
+  const submittedCollege = String(
+    sub.collegeName || (sub as any).college || options?.fallbackCollegeName || ''
+  ).trim();
+
+  // Critical Stabilization Rule: preserve existing financial overrides, partial/full paid balances,
+  // and waived status when re-syncing a QR submission into the Student Directory!
+  const alreadyPaid = existing ? getStudentPaidAmount(existing) : 0;
+  const existingFeeStatusLower = String(existing?.paymentStatus || '').toLowerCase();
+  const isWaived =
+    existingFeeStatusLower.includes('waived') || Boolean((existing as any)?.feeWaived);
+  const hasAssignedFee = Boolean(
+    existing?.feeTotal && existing.feeTotal !== 'To Be Decided by Admin'
+  );
+
+  const exactPatch: Partial<StudentCohortRecord> = {
+    name: sub.fullName,
+    email: sub.email,
+    phone: sub.phone,
+    ...(submittedCollege ? { college: submittedCollege } : {}),
+    degree: sub.degree,
+    department: sub.department,
+    academicBatch: batchLabel,
+    gender: sub.gender,
+    mode: sub.mode,
+    domain: sub.domain,
+    course: sub.domain,
+    registerNumber: sub.registerNo || existing?.registerNumber || studentId,
+    createdAt: existing?.createdAt || sub.submittedAt || new Date().toISOString()
+  };
+  if (gradYear) exactPatch.gradYear = gradYear;
+  if (start) exactPatch.startDate = start;
+  if (end) exactPatch.endDate = end;
+  if (dur) exactPatch.duration = dur;
+  if (end || start) exactPatch.issueDate = end || start;
+  if (sub.attendancePct !== undefined && !isNaN(parsedAtt)) {
+    exactPatch.attendance = parsedAtt;
+  }
+  if (hasFee && !isWaived && !hasAssignedFee && alreadyPaid === 0) {
+    exactPatch.feeTotal = formatRupees(fee);
+    exactPatch.paymentStatus = 'Payment Due';
+  }
+  if (sub.offerNo) exactPatch.offerNo = sub.offerNo;
+
+  const list = updateStudentInRegistry(studentId, exactPatch);
+  return { list, record: { ...(existing || baseRecord), ...exactPatch } };
 }
 
 async function persistRegistry(list: StudentCohortRecord[]) {
@@ -188,10 +351,11 @@ async function persistRegistry(list: StudentCohortRecord[]) {
   }
 }
 
-export default function QrCodesPanel() {
+export default function QrCodesPanel({ embedded = false }: { embedded?: boolean }) {
   const [campaigns, setCampaigns] = useState<QrCampaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [campaignSearch, setCampaignSearch] = useState('');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState(emptyCreateForm);
@@ -212,6 +376,8 @@ export default function QrCodesPanel() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [importingId, setImportingId] = useState('');
   const [importingAllId, setImportingAllId] = useState('');
+  const [offerModalOpen, setOfferModalOpen] = useState(false);
+  const [offerModalIds, setOfferModalIds] = useState<string[] | undefined>(undefined);
 
   const [importModalCampaign, setImportModalCampaign] = useState<QrCampaign | null>(null);
   const [importModalForm, setImportModalForm] = useState<{
@@ -231,39 +397,24 @@ export default function QrCodesPanel() {
 
   const openImportModal = (campaign: QrCampaign) => {
     setImportModalCampaign(campaign);
+    // Leave batch/dates blank by default so each student keeps the exact details
+    // they submitted through the QR form. Campaign defaults must never overwrite
+    // a student's own academic batch, dates or domain.
     setImportModalForm({
-      batchLabel: campaign.label || 'Batch 1',
-      startDate: campaign.startDate || '',
-      endDate: campaign.endDate || '',
-      duration: campaign.duration || '',
+      batchLabel: '',
+      startDate: '',
+      endDate: '',
+      duration: '',
       amount: campaign.amount ? String(campaign.amount) : ''
     });
   };
 
   const handleCreateDateChange = (field: 'startDate' | 'endDate', val: string) => {
-    setCreateForm(prev => {
-      const next = { ...prev, [field]: val };
-      if (next.startDate && next.endDate) {
-        const auto = calculateDurationFromDates(next.startDate, next.endDate);
-        if (auto && auto !== '0 Days') {
-          next.duration = auto;
-        }
-      }
-      return next;
-    });
+    setCreateForm(prev => ({ ...prev, [field]: val }));
   };
 
   const handleImportModalDateChange = (field: 'startDate' | 'endDate', val: string) => {
-    setImportModalForm(prev => {
-      const next = { ...prev, [field]: val };
-      if (next.startDate && next.endDate) {
-        const auto = calculateDurationFromDates(next.startDate, next.endDate);
-        if (auto && auto !== '0 Days') {
-          next.duration = auto;
-        }
-      }
-      return next;
-    });
+    setImportModalForm(prev => ({ ...prev, [field]: val }));
   };
 
   const [manualAddOpen, setManualAddOpen] = useState(false);
@@ -278,16 +429,7 @@ export default function QrCodesPanel() {
   };
 
   const handleManualDateChange = (field: 'startDate' | 'endDate', val: string) => {
-    setManualForm(prev => {
-      const next = { ...prev, [field]: val };
-      if (next.startDate && next.endDate) {
-        const auto = calculateDurationFromDates(next.startDate, next.endDate);
-        if (auto && auto !== '0 Days') {
-          next.duration = auto;
-        }
-      }
-      return next;
-    });
+    setManualForm(prev => ({ ...prev, [field]: val }));
   };
 
   const handleSaveManualStudent = async (e: React.FormEvent) => {
@@ -409,7 +551,7 @@ export default function QrCodesPanel() {
     if (!selectedId) return;
     const timer = setInterval(async () => {
       const fresh = await fetchQrSubmissions(selectedId);
-      setSubmissions(prev => (fresh.length !== prev.length ? fresh : prev));
+      setSubmissions(prev => (JSON.stringify(fresh) !== JSON.stringify(prev) ? fresh : prev));
     }, 15000);
     return () => clearInterval(timer);
   }, [selectedId]);
@@ -422,6 +564,16 @@ export default function QrCodesPanel() {
       active: campaigns.filter(c => c.active !== false).length
     };
   }, [campaigns]);
+
+  const filteredCampaigns = useMemo(() => {
+    const q = campaignSearch.trim().toLowerCase();
+    if (!q) return campaigns;
+    return campaigns.filter(c =>
+      [c.collegeName, c.label, c.duration, c.id]
+        .filter(Boolean)
+        .some(val => String(val).toLowerCase().includes(q))
+    );
+  }, [campaigns, campaignSearch]);
 
   const filteredSubmissions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -457,6 +609,22 @@ export default function QrCodesPanel() {
     setEditForm(null);
     setSubmissions([]);
     setSearch('');
+    setOfferModalOpen(false);
+    setOfferModalIds(undefined);
+  };
+
+  const openOfferLetterModal = (targetIds?: string[]) => {
+    if (!selected || submissions.length === 0) {
+      toast.info('No student submissions in this QR code yet.');
+      return;
+    }
+    setOfferModalIds(targetIds);
+    setOfferModalOpen(true);
+  };
+
+  const handleOfferSubmissionUpdated = (updated: QrSubmission) => {
+    setSubmissions(prev => prev.map(s => (s.id === updated.id ? updated : s)));
+    setDetail(prev => (prev && prev.id === updated.id ? updated : prev));
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -542,52 +710,75 @@ export default function QrCodesPanel() {
       endDate?: string;
       duration?: string;
       amount?: number;
+      forceResync?: boolean;
     }
   ) => {
     const list = await fetchQrSubmissions(campaign.id);
-    const pending = list.filter(sub => !sub.imported);
-    if (pending.length === 0) {
-      toast.info(`All students from "${campaign.collegeName}" are already in the student list.`);
+    const existingRegistry = getStoredStudents();
+    const existingKeys = new Set(
+      existingRegistry.flatMap(s => [
+        (s.id || '').trim().toLowerCase(),
+        (s.studentId || '').trim().toLowerCase(),
+        (s.email || '').trim().toLowerCase()
+      ]).filter(Boolean)
+    );
+
+    const targets = options.forceResync
+      ? list
+      : list.filter(sub => {
+          if (!sub.imported) return true;
+          const sid = (sub.studentId || '').trim().toLowerCase();
+          const email = (sub.email || '').trim().toLowerCase();
+          return !((sid && existingKeys.has(sid)) || (email && existingKeys.has(email)));
+        });
+
+    if (targets.length === 0) {
+      // Even when already imported, re-sync exact submitted QR values so ERP & Certificate Studio stay identical
+      let syncedRegistry: StudentCohortRecord[] = existingRegistry;
+      const effectiveAmount =
+        options.amount !== undefined && !isNaN(options.amount) ? options.amount : campaign.amount;
+      const resyncedRecords: Partial<StudentCohortRecord>[] = [];
+      for (const sub of list) {
+        const studentId = sub.studentId || `AT-QR-${sub.id.toUpperCase()}`;
+        const res = applyQrSubmissionToRegistry(sub, studentId, effectiveAmount, {
+          ...options,
+          fallbackCollegeName: campaign.collegeName
+        });
+        syncedRegistry = res.list;
+        resyncedRecords.push({ ...res.record, id: studentId, studentId });
+      }
+      if (list.length > 0) {
+        await persistRegistry(syncedRegistry);
+        await importQrCampaignSubmissionsApi(campaign.id);
+        void Promise.allSettled(resyncedRecords.map(rec => syncStudentToSqlApi(rec)));
+      }
+      toast.success(`Synced all ${list.length} QR student details to ERP Student Directory!`);
       return;
     }
 
-    let registry: StudentCohortRecord[] = [];
+    let registry: StudentCohortRecord[] = existingRegistry;
     const imported: QrSubmission[] = [];
+    const syncedSqlRecords: Partial<StudentCohortRecord>[] = [];
     const effectiveAmount =
       options.amount !== undefined && !isNaN(options.amount) ? options.amount : campaign.amount;
 
-    for (const sub of pending) {
+    for (const sub of targets) {
       const studentId = sub.studentId || `AT-QR-${sub.id.toUpperCase()}`;
-      const record = {
-        ...toStudentRecord(sub, effectiveAmount, options),
-        id: studentId,
-        studentId
-      };
-      registry = addStudentToRegistry(record);
-      registry = updateStudentInRegistry(studentId, {
-        college: sub.collegeName,
-        academicBatch: options.batchLabel || sub.academicBatch,
-        startDate: options.startDate || sub.startDate,
-        endDate: options.endDate || sub.endDate,
-        duration:
-          options.duration ||
-          sub.duration ||
-          (options.startDate && options.endDate
-            ? calculateDurationFromDates(options.startDate, options.endDate)
-            : ''),
-        feeTotal: effectiveAmount ? formatRupees(effectiveAmount) : undefined,
-        department: sub.department,
-        gender: sub.gender,
-        mode: sub.mode,
-        registerNumber: sub.registerNo || studentId,
-        name: sub.fullName,
-        createdAt: sub.submittedAt || new Date().toISOString()
+      const res = applyQrSubmissionToRegistry(sub, studentId, effectiveAmount, {
+        ...options,
+        fallbackCollegeName: campaign.collegeName
       });
+      registry = res.list;
       await markQrSubmissionImported(sub, studentId);
       imported.push({ ...sub, studentId, imported: true });
+      syncedSqlRecords.push({ ...res.record, id: studentId, studentId });
     }
 
     await persistRegistry(registry);
+    await importQrCampaignSubmissionsApi(campaign.id, targets.map(t => t.id));
+    // Sync imported students to backend MySQL without overwriting fees
+    void Promise.allSettled(syncedSqlRecords.map(rec => syncStudentToSqlApi(rec)));
+
     const importedById = new Map(imported.map(sub => [sub.id, sub]));
     setSubmissions(prev =>
       prev.map(sub => {
@@ -633,38 +824,56 @@ export default function QrCodesPanel() {
       openImportModal(selected);
       return;
     }
-    const pending = list.filter(sub => !sub.imported);
+    const existingRegistry = getStoredStudents();
+    const existingKeys = new Set(
+      existingRegistry.flatMap(s => [
+        (s.id || '').trim().toLowerCase(),
+        (s.studentId || '').trim().toLowerCase(),
+        (s.email || '').trim().toLowerCase()
+      ]).filter(Boolean)
+    );
+    const pending = list.filter(sub => {
+      if (!sub.imported) return true;
+      const sid = (sub.studentId || '').trim().toLowerCase();
+      const email = (sub.email || '').trim().toLowerCase();
+      return !((sid && existingKeys.has(sid)) || (email && existingKeys.has(email)));
+    });
     if (pending.length === 0) {
-      toast.success(`All students from ${sourceLabel} are already in the student list`);
+      let syncedRegistry = existingRegistry;
+      const resyncedRecords: Partial<StudentCohortRecord>[] = [];
+      for (const sub of list) {
+        const studentId = sub.studentId || `AT-QR-${sub.id.toUpperCase()}`;
+        const res = applyQrSubmissionToRegistry(sub, studentId, sub.amount ?? amount, {
+          fallbackCollegeName: sourceLabel
+        });
+        syncedRegistry = res.list;
+        resyncedRecords.push({ ...res.record, id: studentId, studentId });
+      }
+      if (list.length > 0) {
+        await persistRegistry(syncedRegistry);
+        void Promise.allSettled(resyncedRecords.map(rec => syncStudentToSqlApi(rec)));
+      }
+      toast.success(`Synced all students from ${sourceLabel} to the Student Directory`);
       return;
     }
 
-    let registry: StudentCohortRecord[] = [];
+    let registry: StudentCohortRecord[] = existingRegistry;
     const imported: QrSubmission[] = [];
+    const syncedSqlRecords: Partial<StudentCohortRecord>[] = [];
 
     for (const sub of pending) {
       const studentId = sub.studentId || `AT-QR-${sub.id.toUpperCase()}`;
-      const record = {
-        ...toStudentRecord(sub, sub.amount ?? amount),
-        id: studentId,
-        studentId
-      };
-      registry = addStudentToRegistry(record);
-      registry = updateStudentInRegistry(studentId, {
-        college: sub.collegeName,
-        academicBatch: sub.academicBatch,
-        department: sub.department,
-        gender: sub.gender,
-        mode: sub.mode,
-        registerNumber: sub.registerNo || studentId,
-        name: sub.fullName,
-        createdAt: sub.submittedAt || new Date().toISOString()
+      const res = applyQrSubmissionToRegistry(sub, studentId, sub.amount ?? amount, {
+        fallbackCollegeName: sourceLabel
       });
+      registry = res.list;
       await markQrSubmissionImported(sub, studentId);
       imported.push({ ...sub, studentId, imported: true });
+      syncedSqlRecords.push({ ...res.record, id: studentId, studentId });
     }
 
     await persistRegistry(registry);
+    void Promise.allSettled(syncedSqlRecords.map(rec => syncStudentToSqlApi(rec)));
     const importedById = new Map(imported.map(sub => [sub.id, sub]));
     setSubmissions(prev =>
       prev.map(sub => {
@@ -685,25 +894,21 @@ export default function QrCodesPanel() {
     setImportingId(sub.id);
     try {
       const studentId = sub.studentId || `AT-QR-${sub.id.toUpperCase()}`;
-      const record = { ...toStudentRecord(sub, sub.amount ?? selected?.amount), id: studentId, studentId };
-      let list = addStudentToRegistry(record);
-      list = updateStudentInRegistry(studentId, {
-        college: sub.collegeName,
-        academicBatch: sub.academicBatch,
-        department: sub.department,
-        gender: sub.gender,
-        mode: sub.mode,
-        registerNumber: sub.registerNo || studentId,
-        name: sub.fullName,
-        createdAt: sub.submittedAt || new Date().toISOString()
+      const { list, record } = applyQrSubmissionToRegistry(sub, studentId, sub.amount ?? selected?.amount, {
+        fallbackCollegeName: selected?.collegeName
       });
       await persistRegistry(list);
       await markQrSubmissionImported(sub, studentId);
+      void syncStudentToSqlApi({ ...record, id: studentId, studentId });
 
       const nextSub = { ...sub, studentId, imported: true };
       setSubmissions(prev => prev.map(s => (s.id === sub.id ? nextSub : s)));
       setDetail(prev => (prev && prev.id === sub.id ? nextSub : prev));
-      toast.success(`${sub.fullName} added to the student registry`);
+      toast.success(
+        sub.imported
+          ? `${sub.fullName} details synced to ERP Student Directory`
+          : `${sub.fullName} added to the student registry`
+      );
     } catch {
       toast.error('Could not import this student');
     } finally {
@@ -728,32 +933,52 @@ export default function QrCodesPanel() {
       return;
     }
     setSavingEdit(true);
+    // Preserve the exact end date the student chose. Only derive one when it is
+    // missing or inconsistent with the start date (this used to silently
+    // overwrite a valid submitted end date on every save).
+    let nextEndDate = editForm.endDate;
+    if (!nextEndDate || (editForm.startDate && nextEndDate < editForm.startDate)) {
+      nextEndDate =
+        calculateAutomaticEndDate(editForm.startDate, editForm.duration) || nextEndDate;
+    }
     const next: QrSubmission = {
       ...editForm,
       fullName: name,
-      endDate: calculateAutomaticEndDate(editForm.startDate, editForm.duration) || editForm.endDate
+      endDate: nextEndDate
     };
     try {
       await updateQrSubmission(next);
-      if (next.studentId) {
-        const list = updateStudentInRegistry(next.studentId, {
+      const targetStudentId =
+        next.studentId ||
+        getStoredStudents().find(
+          s => (s.email || '').trim().toLowerCase() === next.email.trim().toLowerCase()
+        )?.id ||
+        '';
+      if (targetStudentId) {
+        const parsedAtt = Number(next.attendancePct);
+        const updatePayload: Partial<StudentCohortRecord> = {
           name: next.fullName,
           email: next.email,
           phone: next.phone,
           college: next.collegeName,
           degree: next.degree,
           department: next.department,
-          gradYear: next.academicBatch.split(/[-–/]/).pop()?.trim() || '',
+          gradYear: extractFourDigitYear(next.academicBatch),
           academicBatch: next.academicBatch,
           gender: next.gender,
+          mode: next.mode,
           course: next.domain,
           domain: next.domain,
-          registerNumber: next.registerNo,
+          registerNumber: next.registerNo || targetStudentId,
           startDate: next.startDate,
           endDate: next.endDate,
-          duration: next.duration
-        });
+          duration: next.duration,
+          issueDate: next.endDate || next.startDate || '',
+          ...(next.attendancePct !== undefined && !isNaN(parsedAtt) ? { attendance: parsedAtt } : {})
+        };
+        const list = updateStudentInRegistry(targetStudentId, updatePayload);
         await persistRegistry(list);
+        void updateStudentInDb(targetStudentId, updatePayload).catch(() => false);
       }
       setSubmissions(prev => prev.map(s => (s.id === next.id ? next : s)));
       setDetail(next);
@@ -794,185 +1019,326 @@ export default function QrCodesPanel() {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-black tracking-tight text-[#0F172A] sm:text-3xl">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0066FF] text-white shadow-sm">
-              <QrCode size={20} />
-            </span>
-            QR Registration Codes
-          </h1>
-          <p className="mt-1 text-xs font-medium text-[#64748B] sm:text-sm">
-            Create a college-specific QR, collect student details, and import them into the ERP.
-          </p>
+      {/* Standalone Header (hidden when embedded under Admissions & QR Intake) */}
+      {!embedded && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="flex items-center gap-2.5 text-xl font-black tracking-tight text-[#0F172A] sm:text-3xl">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-black text-white shadow-xs">
+                <QrCode size={19} />
+              </span>
+              QR Registration Codes
+            </h1>
+            <p className="mt-1 text-xs font-medium text-[#64748B]">
+              Create college-specific QR intake drives, collect submissions &amp; dispatch offer letters
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => loadCampaigns(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-xs font-bold text-[#475569] shadow-2xs transition hover:border-slate-300 hover:text-slate-900 cursor-pointer"
+            >
+              <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-black px-4 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800 cursor-pointer"
+            >
+              <Plus size={14} />
+              <span>New QR Code</span>
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => loadCampaigns(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2.5 text-xs font-bold text-[#475569] shadow-xs transition hover:border-slate-300 hover:text-slate-900"
-          >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-            Refresh
-          </button>
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0066FF] px-4 py-2.5 text-xs font-black text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700"
-          >
-            <Plus size={15} /> New QR Code
-          </button>
-        </div>
+      )}
+
+      {/* Sleek Compact Stats Row */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatCard
+          label="Campaigns"
+          caption="Unique QR drives"
+          value={stats.campaigns}
+          tone="slate"
+        />
+        <StatCard
+          label="Applicants"
+          caption="Collected via QR links"
+          value={stats.submissions}
+          tone="blue"
+        />
+        <StatCard
+          label="Active"
+          caption="Live intake links"
+          value={stats.active}
+          tone="emerald"
+        />
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-        <StatCard icon={<QrCode size={16} />} label="Campaigns" value={stats.campaigns} tone="blue" />
-        <StatCard icon={<Users size={16} />} label="Submissions" value={stats.submissions} tone="emerald" />
-        <StatCard icon={<CheckCircle2 size={16} />} label="Active" value={stats.active} tone="amber" />
+      {/* Unified Filter & Action Toolbar */}
+      <div className="flex flex-col gap-2 rounded-xl border border-neutral-200/80 bg-white p-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1">
+          <Search
+            size={14}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400"
+          />
+          <input
+            type="text"
+            value={campaignSearch}
+            onChange={e => setCampaignSearch(e.target.value)}
+            placeholder="Search college name or batch..."
+            className="h-9 w-full rounded-lg border border-transparent bg-neutral-50/80 pl-9 pr-8 text-xs font-medium text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-300 focus:bg-white focus:outline-none transition"
+          />
+          {campaignSearch && (
+            <button
+              type="button"
+              onClick={() => setCampaignSearch('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 hover:text-neutral-900 cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {embedded && (
+            <>
+              <button
+                type="button"
+                onClick={() => loadCampaigns(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 cursor-pointer"
+              >
+                <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+                <span>Refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-neutral-950 px-3.5 text-xs font-medium text-white transition hover:bg-neutral-800 cursor-pointer"
+              >
+                <Plus size={14} />
+                <span>New QR</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Campaign list */}
       {loading ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E2E8F0] bg-white py-20">
-          <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+          <Loader2 className="h-7 w-7 animate-spin text-slate-900" />
           <p className="mt-3 text-sm font-semibold text-slate-500">Loading QR campaigns…</p>
         </div>
       ) : campaigns.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-900">
             <QrCode size={28} />
           </div>
           <h3 className="mt-4 text-base font-black text-slate-900">No QR codes yet</h3>
           <p className="mx-auto mt-1 max-w-md text-sm font-medium text-slate-500">
-            Create a QR for a college. Students scan it, fill the form on their phone, and their
-            details appear here instantly.
+            Create a QR campaign for a college. Students scan it on their phone and appear here instantly.
           </p>
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-3 text-sm font-black text-white transition hover:bg-slate-800"
+            className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800 cursor-pointer"
           >
-            <Plus size={16} /> Create your first QR
+            <Plus size={15} /> Create your first QR
+          </button>
+        </div>
+      ) : filteredCampaigns.length === 0 ? (
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white px-6 py-12 text-center space-y-2">
+          <p className="text-sm font-bold text-slate-800">No QR campaigns match &ldquo;{campaignSearch}&rdquo;</p>
+          <button
+            type="button"
+            onClick={() => setCampaignSearch('')}
+            className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+          >
+            Clear filter
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {campaigns.map(campaign => (
-            <div
-              key={campaign.id}
-              className="group flex flex-col rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
-                    <GraduationCap size={20} />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-black text-[#0F172A]" title={campaign.collegeName}>
-                      {campaign.collegeName}
-                    </h3>
-                    <p className="truncate text-[11.5px] font-semibold text-[#64748B]">
-                      {campaign.label || 'Internship Registration'}
-                    </p>
-                    {campaign.amount ? (
-                      <p className="truncate text-[11px] font-bold text-emerald-600">
-                        {formatRupees(campaign.amount)} internship fee
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                    campaign.active === false
-                      ? 'bg-slate-100 text-slate-500'
-                      : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100'
-                  }`}
-                >
-                  {campaign.active === false ? 'Paused' : 'Live'}
-                </span>
-              </div>
+        <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredCampaigns.map(campaign => {
+            const subCount = Number(campaign.submissionCount) || 0;
+            const isLive = campaign.active !== false;
+            const dateRangeText =
+              campaign.startDate || campaign.endDate
+                ? `${campaign.startDate ? formatShortDate(campaign.startDate) : 'Open'}${
+                    campaign.endDate ? ` – ${formatShortDate(campaign.endDate)}` : ''
+                  }`
+                : '';
 
-              {/* Dates & duration if configured */}
-              {(campaign.startDate || campaign.endDate || campaign.duration) && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500">
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
-                    {campaign.startDate ? new Date(campaign.startDate).toLocaleDateString() : 'Start'}
-                    {campaign.endDate ? ` → ${new Date(campaign.endDate).toLocaleDateString()}` : ''}
-                  </span>
-                  {campaign.duration && (
-                    <span className="rounded-md bg-blue-50 px-2 py-0.5 font-bold text-blue-700">
-                      {campaign.duration}
+            return (
+              <div
+                key={campaign.id}
+                className="group flex h-full flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs transition-all duration-150 hover:border-slate-900/35 hover:shadow-md"
+              >
+                <div
+                  onClick={() => openCampaign(campaign)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openCampaign(campaign);
+                    }
+                  }}
+                  className="flex flex-1 cursor-pointer flex-col focus:outline-none"
+                  title="Click to inspect student submissions and dispatch offer letters"
+                >
+                  {/* Card Header: Avatar + College + Status Dot */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-black tracking-tight text-white shadow-2xs">
+                        {getCollegeMonogram(campaign.collegeName)}
+                      </div>
+                      <div className="min-w-0">
+                        <h3
+                          className="truncate text-[15px] font-extrabold leading-snug text-[#0F172A] group-hover:text-black"
+                          title={campaign.collegeName}
+                        >
+                          {campaign.collegeName}
+                        </h3>
+                        <p className="truncate text-xs font-medium text-[#64748B]">
+                          {campaign.label || 'Internship Registration'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold border ${
+                        isLive
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isLive ? 'bg-emerald-500' : 'bg-slate-400'
+                        }`}
+                      />
+                      {isLive ? 'Live' : 'Paused'}
                     </span>
-                  )}
-                </div>
-              )}
+                  </div>
 
-              <div className="mt-4 flex items-end justify-between">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Submissions</p>
-                  <p className="text-2xl font-black leading-tight text-[#0F172A]">
-                    {Number(campaign.submissionCount) || 0}
-                  </p>
-                </div>
-                <p className="text-[11px] font-semibold text-slate-400">
-                  {campaign.createdAt ? new Date(campaign.createdAt).toLocaleDateString() : ''}
-                </p>
-              </div>
-
-              <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openCampaign(campaign)}
-                    className="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-[11.5px] font-black text-white transition hover:bg-slate-800"
-                  >
-                    View students
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyLink(campaign.id)}
-                    title="Copy registration link"
-                    className="rounded-xl border border-slate-200 p-2 text-slate-500 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
-                  >
-                    <Link2 size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadPoster(campaign)}
-                    title="Download QR poster"
-                    className="rounded-xl border border-slate-200 p-2 text-slate-500 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
-                  >
-                    {posterBusyId === campaign.id ? (
-                      <Loader2 size={15} className="animate-spin" />
+                  {/* Normalized Metadata Pill Row — keeps cards vertically aligned across rows */}
+                  <div className="mt-3.5 flex min-h-[26px] flex-wrap items-center gap-1.5">
+                    {campaign.amount ? (
+                      <span className="inline-flex items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                        {formatRupees(campaign.amount)} fee
+                      </span>
                     ) : (
-                      <Download size={15} />
+                      <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                        Fee TBD
+                      </span>
                     )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCampaign(campaign)}
-                    title="Delete campaign"
-                    className="rounded-xl border border-slate-200 p-2 text-slate-400 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+
+                    {dateRangeText ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                        <CalendarDays size={11} className="text-slate-400" />
+                        {dateRangeText}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                        <CalendarDays size={11} className="text-slate-400" />
+                        Rolling intake
+                      </span>
+                    )}
+
+                    {campaign.duration && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700">
+                        <Clock3 size={10} />
+                        {campaign.duration}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Submissions Telemetry Box pinned to card body bottom */}
+                  <div className="mt-auto pt-4">
+                    <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/90 px-3.5 py-2.5 transition group-hover:border-slate-200 group-hover:bg-slate-50">
+                      <div>
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                          Submissions
+                        </p>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-2xl font-black leading-tight tabular-nums text-[#0F172A]">
+                            {subCount}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {subCount === 1 ? 'applicant' : 'applicants'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Created
+                        </p>
+                        <p className="text-[11.5px] font-semibold text-slate-600">
+                          {campaign.createdAt ? formatShortDate(campaign.createdAt) : '—'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => openImportModal(campaign)}
-                  disabled={(Number(campaign.submissionCount) || 0) === 0}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-50 px-3 py-2 text-[11.5px] font-black text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
-                  title="Import these students directly into the Student Directory and batch card"
-                >
-                  <UserPlus size={14} className="text-emerald-600" />
-                  Import to Student List ({Number(campaign.submissionCount) || 0})
-                </button>
+                {/* Pinned Uniform Footer Actions */}
+                <div className="mt-3.5 space-y-2 border-t border-slate-100 pt-3.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openCampaign(campaign)}
+                      className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-3 text-xs font-bold text-white transition hover:bg-black cursor-pointer"
+                    >
+                      <Users size={13} />
+                      <span>View Students &amp; Offers</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyLink(campaign.id)}
+                      title="Copy registration link"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-slate-900 hover:bg-slate-50 hover:text-black cursor-pointer"
+                    >
+                      <Link2 size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPoster(campaign)}
+                      title="Download QR poster"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-slate-900 hover:bg-slate-50 hover:text-black cursor-pointer"
+                    >
+                      {posterBusyId === campaign.id ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <Download size={15} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCampaign(campaign)}
+                      title="Delete campaign"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openImportModal(campaign)}
+                    disabled={subCount === 0}
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                    title="Import these students into the Student Directory and batch card"
+                  >
+                    <UserPlus size={13} />
+                    <span>Import to Student Directory ({subCount})</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -1074,7 +1440,7 @@ export default function QrCodesPanel() {
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. 1 Month, 15 Days (auto-calculated from dates)"
+                  placeholder="e.g. 1 Month, 15 Days, 30 Days"
                   value={createForm.duration}
                   onChange={e => setCreateForm(prev => ({ ...prev, duration: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
@@ -1185,9 +1551,6 @@ export default function QrCodesPanel() {
                     }
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
-                  {importModalForm.startDate && importModalForm.endDate && (
-                    <p className="mt-1 text-[10px] font-bold text-blue-600">Auto-calculated from dates</p>
-                  )}
                 </div>
                 <div>
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
@@ -1207,7 +1570,9 @@ export default function QrCodesPanel() {
               </div>
 
               <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600">
-                These students will appear at the top of the Student Directory and be grouped under their batch card for <strong>{importModalCampaign.collegeName}</strong>.
+                Leave batch, dates and duration blank to keep each student's exact submitted details.
+                Only the fields you fill in here will be applied on top of their QR submission.
+                These students will appear at the top of the Student Directory for <strong>{importModalCampaign.collegeName}</strong>.
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -1481,14 +1846,11 @@ export default function QrCodesPanel() {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. 1 Month"
+                    placeholder="e.g. 1 Month, 30 Days"
                     value={manualForm.duration}
                     onChange={e => setManualForm(prev => ({ ...prev, duration: e.target.value }))}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
-                  {manualForm.startDate && manualForm.endDate && (
-                    <p className="mt-1 text-[10px] font-bold text-blue-600">Auto-calculated</p>
-                  )}
                 </div>
                 <div>
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
@@ -1533,96 +1895,115 @@ export default function QrCodesPanel() {
         <div className="fixed inset-0 z-[110] flex justify-end bg-black/40 backdrop-blur-[2px]">
           <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden bg-[#F8FAFC] shadow-2xl">
             {/* Drawer header */}
-            <div className="flex items-start justify-between gap-3 border-b border-[#E2E8F0] bg-white px-4 py-3.5 sm:px-6">
-              <div className="flex min-w-0 items-center gap-2">
-                {detail && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDetail(null);
-                      setEditing(false);
-                      setEditForm(null);
-                    }}
-                    className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
-                    title="Back to submissions"
-                  >
-                    <ArrowLeft size={16} />
-                  </button>
-                )}
-                <div className="min-w-0">
-                  <h2 className="truncate text-base font-black text-[#0F172A]">
-                    {detail ? detail.fullName : selected.collegeName}
-                  </h2>
-                  <p className="truncate text-[11.5px] font-semibold text-slate-500">
-                    {detail
-                      ? `${detail.domain} · ${detail.academicBatch}`
-                      : `${selected.label || 'Internship Registration'} · ${Math.max(Number(selected.submissionCount) || 0, submissions.length)} submissions${selected.amount ? ` · ${formatRupees(selected.amount)} fee` : ''}`}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {!detail && (
-                  <>
+            <div className="border-b border-[#E2E8F0] bg-white px-4 py-3.5 sm:px-6 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {detail && (
                     <button
                       type="button"
-                      onClick={openManualAddModal}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#0066FF] px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs transition hover:bg-blue-700"
-                      title="Add a student manually to this list"
-                    >
-                      <Plus size={13} /> Add student
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setImportingAllId(selected.id);
-                        try {
-                          await importSubmissions(submissions, selected.amount, selected.collegeName);
-                          await loadCampaigns();
-                        } catch {
-                          toast.error('Could not import the students from this QR campaign');
-                        } finally {
-                          setImportingAllId('');
-                        }
+                      onClick={() => {
+                        setDetail(null);
+                        setEditing(false);
+                        setEditForm(null);
                       }}
-                      disabled={importingAllId === selected.id || submissions.every(sub => sub.imported)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      className="rounded-xl border border-slate-200 p-2 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                      title="Back to submissions"
                     >
-                      {importingAllId === selected.id ? (
-                        <Loader2 size={13} className="animate-spin" />
-                      ) : (
-                        <UserPlus size={13} />
-                      )}
-                      Import all
+                      <ArrowLeft size={15} />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyLink(selected.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                    >
-                      <Copy size={13} /> Copy link
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadPoster(selected)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-slate-800"
-                    >
-                      {posterBusyId === selected.id ? (
-                        <Loader2 size={13} className="animate-spin" />
-                      ) : (
-                        <Download size={13} />
-                      )}
-                      Poster
-                    </button>
-                  </>
-                )}
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-black text-[#0F172A]">
+                      {detail ? detail.fullName : selected.collegeName}
+                    </h2>
+                    <p className="truncate text-[11.5px] font-semibold text-slate-500">
+                      {detail
+                        ? ([detail.domain, detail.academicBatch].filter(Boolean).join(' · ') || detail.collegeName)
+                        : `${selected.label || 'Internship Registration'} · ${Math.max(Number(selected.submissionCount) || 0, submissions.length)} submissions${selected.amount ? ` · ${formatRupees(selected.amount)} fee` : ''}`}
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={closeCampaign}
-                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer shrink-0"
+                  aria-label="Close drawer"
                 >
                   <X size={18} />
                 </button>
               </div>
+
+              {!detail && (
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={openManualAddModal}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-black px-3 text-[11.5px] font-bold text-white transition hover:bg-slate-800 cursor-pointer"
+                    title="Add a student manually to this list"
+                  >
+                    <Plus size={13} />
+                    <span>Add Student</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openOfferLetterModal(undefined)}
+                    disabled={submissions.length === 0}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 text-[11.5px] font-bold text-white transition hover:bg-indigo-700 disabled:opacity-45 cursor-pointer"
+                    title="Send offer letters via Zoho Mail to all members in this QR code"
+                  >
+                    <Send size={12} />
+                    <span>Send Offer Letters</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setImportingAllId(selected.id);
+                      try {
+                        await importSubmissions(submissions, selected.amount, selected.collegeName);
+                        await loadCampaigns();
+                      } catch {
+                        toast.error('Could not import the students from this QR campaign');
+                      } finally {
+                        setImportingAllId('');
+                      }
+                    }}
+                    disabled={importingAllId === selected.id || submissions.length === 0}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-[11.5px] font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-45 cursor-pointer"
+                  >
+                    {importingAllId === selected.id ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <UserPlus size={12} />
+                    )}
+                    <span>
+                      {submissions.length > 0 && submissions.every(sub => sub.imported)
+                        ? 'Sync All to ERP'
+                        : 'Import All'}
+                    </span>
+                  </button>
+                  <div className="flex-1" />
+                  <button
+                    type="button"
+                    onClick={() => handleCopyLink(selected.id)}
+                    className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 transition hover:border-slate-900 hover:text-black cursor-pointer"
+                  >
+                    <Copy size={12} />
+                    <span>Copy Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadPoster(selected)}
+                    className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition hover:border-slate-900 hover:text-black cursor-pointer"
+                  >
+                    {posterBusyId === selected.id ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Download size={12} />
+                    )}
+                    <span>Poster</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex-1 overflow-y-auto">
@@ -1644,6 +2025,7 @@ export default function QrCodesPanel() {
                   }}
                   onSave={handleSaveEdit}
                   onImport={() => handleImport(detail)}
+                  onSendOfferLetter={() => openOfferLetterModal([detail.id])}
                   onDelete={() => handleDeleteSubmission(detail)}
                 />
               ) : (
@@ -1740,37 +2122,59 @@ export default function QrCodesPanel() {
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {(() => {
-                        const pendingCount = submissions.filter(s => !s.imported).length;
-                        if (pendingCount > 0) {
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {(() => {
+                          const pendingCount = submissions.filter(s => !s.imported).length;
+                          if (pendingCount > 0) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setImportingAllId(selected.id);
+                                  try {
+                                    await importSubmissions(submissions, selected.amount, selected.collegeName);
+                                    await loadCampaigns();
+                                  } catch {
+                                    toast.error('Could not import the students from this QR campaign');
+                                  } finally {
+                                    setImportingAllId('');
+                                  }
+                                }}
+                                disabled={importingAllId === selected.id}
+                                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-xs font-black text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                {importingAllId === selected.id ? (
+                                  <Loader2 size={15} className="animate-spin" />
+                                ) : (
+                                  <UserPlus size={15} />
+                                )}
+                                Import all {pendingCount} pending into registry
+                              </button>
+                            );
+                          }
+                          return null;
+                        })()}
+                        {(() => {
+                          const sentCount = submissions.filter(s => s.offerLetterSent).length;
+                          const unsentCount = submissions.length - sentCount;
                           return (
                             <button
                               type="button"
-                              onClick={async () => {
-                                setImportingAllId(selected.id);
-                                try {
-                                  await importSubmissions(submissions, selected.amount, selected.collegeName);
-                                  await loadCampaigns();
-                                } catch {
-                                  toast.error('Could not import the students from this QR campaign');
-                                } finally {
-                                  setImportingAllId('');
-                                }
-                              }}
-                              disabled={importingAllId === selected.id}
-                              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                              onClick={() => openOfferLetterModal(undefined)}
+                              className={`inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-xs font-black text-white shadow-sm transition hover:bg-indigo-700 ${
+                                submissions.every(s => s.imported) ? 'sm:col-span-2' : ''
+                              }`}
                             >
-                              {importingAllId === selected.id ? (
-                                <Loader2 size={16} className="animate-spin" />
-                              ) : (
-                                <UserPlus size={16} />
-                              )}
-                              Import all {pendingCount} pending student{pendingCount === 1 ? '' : 's'} into certificate registry
+                              <Send size={15} />
+                              {sentCount > 0 && unsentCount > 0
+                                ? `Send Offer Letter to All (${unsentCount} pending · ${sentCount} sent)`
+                                : sentCount === submissions.length
+                                  ? `Resend Offer Letter to All (${submissions.length})`
+                                  : `Send Offer Letter to All (${submissions.length})`}
                             </button>
                           );
-                        }
-                        return null;
-                      })()}
+                        })()}
+                      </div>
                       {filteredSubmissions.map(sub => (
                         <button
                           key={sub.id}
@@ -1782,16 +2186,21 @@ export default function QrCodesPanel() {
                             {sub.fullName.slice(0, 1).toUpperCase()}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <p className="truncate text-[13px] font-black text-slate-900">{sub.fullName}</p>
                               {sub.imported && (
                                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-emerald-700 ring-1 ring-emerald-100">
                                   <Check size={9} /> Imported
                                 </span>
                               )}
+                              {sub.offerLetterSent && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-indigo-700 ring-1 ring-indigo-100">
+                                  <Mail size={9} /> Offer Sent
+                                </span>
+                              )}
                             </div>
                             <p className="truncate text-[11.5px] font-semibold text-slate-500">
-                              {sub.domain} · {sub.academicBatch} · {sub.registerNo}
+                              {[sub.domain, sub.academicBatch, sub.registerNo].filter(Boolean).join(' · ')}
                             </p>
                           </div>
                           <div className="hidden shrink-0 text-right sm:block">
@@ -1810,38 +2219,59 @@ export default function QrCodesPanel() {
           </div>
         </div>
       )}
+      {/* Send Offer Letters Modal */}
+      {selected && (
+        <SendQrOfferLettersModal
+          isOpen={offerModalOpen}
+          onClose={() => {
+            setOfferModalOpen(false);
+            setOfferModalIds(undefined);
+          }}
+          campaign={selected}
+          submissions={submissions}
+          initialSelectedIds={offerModalIds}
+          onSubmissionUpdated={handleOfferSubmissionUpdated}
+          onSyncComplete={() => {
+            void loadCampaigns();
+          }}
+        />
+      )}
     </div>
   );
 }
 
 function StatCard({
-  icon,
   label,
+  caption,
   value,
   tone
 }: {
-  icon: React.ReactNode;
   label: string;
+  caption?: string;
   value: number;
-  tone: 'blue' | 'emerald' | 'amber';
+  tone: 'slate' | 'blue' | 'emerald' | 'amber';
 }) {
-  const toneClasses = {
-    blue: 'bg-blue-50 text-blue-600 ring-blue-100',
-    emerald: 'bg-emerald-50 text-emerald-600 ring-emerald-100',
-    amber: 'bg-amber-50 text-amber-600 ring-amber-100'
+  const dotClass = {
+    slate: 'bg-neutral-400',
+    blue: 'bg-neutral-900',
+    emerald: 'bg-emerald-500',
+    amber: 'bg-amber-500'
   }[tone];
 
   return (
-    <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3 shadow-xs sm:p-4">
-      <div className="flex items-center gap-2">
-        <span className={`flex h-7 w-7 items-center justify-center rounded-lg ring-1 ${toneClasses}`}>
-          {icon}
-        </span>
-        <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 sm:text-[11.5px]">
+    <div className="rounded-xl border border-neutral-200/80 bg-white px-4 py-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
           {label}
         </span>
+        <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
       </div>
-      <p className="mt-2 text-2xl font-black leading-none text-[#0F172A]">{value}</p>
+      <div className="mt-2 font-heading text-2xl font-semibold tabular-nums tracking-tight text-neutral-950">
+        {value}
+      </div>
+      {caption && (
+        <p className="mt-1 truncate text-[11.5px] font-normal text-neutral-500">{caption}</p>
+      )}
     </div>
   );
 }
@@ -1858,6 +2288,7 @@ function SubmissionDetail({
   onCancelEdit,
   onSave,
   onImport,
+  onSendOfferLetter,
   onDelete
 }: {
   submission: QrSubmission;
@@ -1871,6 +2302,7 @@ function SubmissionDetail({
   onCancelEdit: () => void;
   onSave: () => void;
   onImport: () => void;
+  onSendOfferLetter: () => void;
   onDelete: () => void;
 }) {
   const fieldClass =
@@ -1972,6 +2404,15 @@ function SubmissionDetail({
               className={fieldClass}
             />
           </EditField>
+          <EditField label="End date">
+            <input
+              type="date"
+              min={editForm.startDate || undefined}
+              value={editForm.endDate}
+              onChange={e => onChange({ endDate: e.target.value })}
+              className={fieldClass}
+            />
+          </EditField>
           <EditField label="Duration">
             <input
               value={editForm.duration}
@@ -2049,17 +2490,31 @@ function SubmissionDetail({
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-          {!submission.imported && (
-            <button
-              type="button"
-              onClick={onImport}
-              disabled={importing}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0066FF] px-3.5 py-2 text-xs font-black text-white transition hover:bg-blue-700 disabled:opacity-60"
-            >
-              {importing ? <Loader2 size={13} className="animate-spin" /> : <UserPlus size={13} />}
-              {importing ? 'Importing…' : 'Import to students'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onImport}
+            disabled={importing}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black text-white transition disabled:opacity-60 ${
+              submission.imported
+                ? 'bg-emerald-600 hover:bg-emerald-700'
+                : 'bg-[#0066FF] hover:bg-blue-700'
+            }`}
+          >
+            {importing ? <Loader2 size={13} className="animate-spin" /> : <UserPlus size={13} />}
+            {importing
+              ? 'Syncing…'
+              : submission.imported
+                ? 'Re-sync to ERP'
+                : 'Import to students'}
+          </button>
+          <button
+            type="button"
+            onClick={onSendOfferLetter}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-black text-white transition hover:bg-indigo-700"
+          >
+            <Send size={13} />
+            {submission.offerLetterSent ? 'Resend Offer Letter' : 'Send Offer Letter'}
+          </button>
           <button
             type="button"
             onClick={onStartEdit}
@@ -2105,6 +2560,14 @@ function SubmissionDetail({
           <DetailRow label="Attendance" value={`${submission.attendancePct}%`} />
           <DetailRow label="Internship fee" value={formatRupees(submission.amount ?? campaignAmount) || 'Not set'} />
           <DetailRow label="Student ID" value={submission.studentId || 'Assigned on import'} />
+          <DetailRow
+            label="Offer letter"
+            value={
+              submission.offerLetterSent
+                ? `Sent${submission.offerNo ? ` (${submission.offerNo})` : ''}`
+                : 'Not sent'
+            }
+          />
         </div>
       </div>
     </div>

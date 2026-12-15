@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { preloadRoute } from '@/utils/preload';
-import { CATEGORIZED_SERVICES } from '@/constants/categorizedServices';
 
 interface ServicesMegaMenuProps {
   isOpen: boolean;

@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Layers,
   Award,
+  FolderGit2,
   Briefcase,
   Calendar,
   CalendarCheck,
@@ -28,7 +29,10 @@ import {
   SlidersHorizontal,
   FileArchive,
   Loader2,
-  Check
+  Check,
+  Save,
+  Users,
+  QrCode
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -47,8 +51,17 @@ import {
   buildBatchDocumentFilename,
   createZipArchive,
   deriveStudentDocFields,
-  downloadBlob
+  downloadBlob,
+  formatStudentDepartment,
+  getStudentAttendanceCanvasData,
+  getStudentCertificateCanvasData,
+  getStudentOfferLetterCanvasData,
+  resolveStudentSalutation
 } from '@/lib/batchDocumentExport';
+import { sortStudentsList } from '@/lib/studentSorting';
+import { updateStudentInDb, updateStudentsBulkInDb } from '@/lib/api';
+import { saveCloudStudents } from '@/lib/cloudSync';
+import { useAllThreeCertificatesDownload } from '@/components/certificates/useAllThreeCertificatesDownload';
 import { 
   AuthenticCertificateCanvas,
   CertificateVariant
@@ -69,7 +82,8 @@ import {
   updateStudentInRegistry, 
   bulkUpdateStudentsInRegistry,
   toggleStudentCertificateHold,
-  getVerificationUrl 
+  getVerificationUrl,
+  normalizeCollege
 } from '@/lib/certificateStore';
 
 import qrPlaceholderImg from '@/assets/certificates/qr-placeholder.png';
@@ -253,61 +267,89 @@ export function computeDaysBetweenDates(startStr: string, endStr: string): numbe
 export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProps> = ({
   initialStudent,
   mode: initialMode = 'certificate',
-  certVariant = 'internship',
+  certVariant: initialCertVariant = 'internship',
   onClose,
   onStudentUpdated
 }) => {
   const [activeDocMode, setActiveDocMode] = useState<'certificate' | 'offer-letter' | 'attendance'>(initialMode);
+  const [selectedCertVariant, setSelectedCertVariant] = useState<CertificateVariant>(initialCertVariant);
+
+  useEffect(() => {
+    setActiveDocMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    setSelectedCertVariant(initialCertVariant);
+  }, [initialCertVariant]);
+
   const certificateDocLabel =
-    certVariant === 'course'
+    selectedCertVariant === 'course'
       ? 'Course Completion Certificate'
-      : certVariant === 'project'
+      : selectedCertVariant === 'project'
       ? 'Project Completion Certificate'
       : 'Internship Completion Certificate';
   const certificateFileSlug =
-    certVariant === 'course'
+    selectedCertVariant === 'course'
       ? 'CourseCompletionCertificate'
-      : certVariant === 'project'
+      : selectedCertVariant === 'project'
       ? 'ProjectCompletionCertificate'
       : 'Certificate';
-  const certificateShortLabel =
-    certVariant === 'course'
-      ? 'Course Certificate'
-      : certVariant === 'project'
-      ? 'Project Certificate'
-      : 'Completion Certificate';
-  const studentsList = getStoredStudents();
+  const baseCompletionTabLabel =
+    initialCertVariant === 'course' ? 'Course Certificate' : 'Completion Certificate';
+  const [, setRegistryVersion] = useState(0);
+  useEffect(() => {
+    const refresh = () => setRegistryVersion((v) => v + 1);
+    window.addEventListener('atideto-students-updated', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('atideto-students-updated', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+
+  const studentsList = sortStudentsList(getStoredStudents(), 'recent');
+  const firstStudent = initialStudent || studentsList[0];
+  const initialFields = firstStudent ? deriveStudentDocFields(firstStudent) : null;
 
   // Selected Student
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
-    initialStudent?.id || studentsList[0]?.id || '621523205106'
+    firstStudent?.id || '621523205106'
   );
 
   // Common Form Fields
-  const [studentName, setStudentName] = useState(initialStudent?.name || studentsList[0]?.name || 'SURESH KUMAR D');
-  const [salutation, setSalutation] = useState('Mr.');
-  const [collegeName, setCollegeName] = useState(initialStudent?.college || studentsList[0]?.college || 'Mahendra College of Engineering');
-  const [registerNo, setRegisterNo] = useState(initialStudent?.registerNumber || initialStudent?.id || studentsList[0]?.registerNumber || studentsList[0]?.id || '621523205106');
-  const [domain, setDomain] = useState(initialStudent?.domain || studentsList[0]?.domain || 'FULL STACK WEB DEVELOPMENT');
-  const [startDate, setStartDate] = useState(initialStudent?.startDate || '2026-09-14');
-  const [endDate, setEndDate] = useState(initialStudent?.endDate || '2026-10-14');
-  const [duration, setDuration] = useState(initialStudent?.duration || '30 Days');
-  const [issueDate, setIssueDate] = useState(initialStudent?.issueDate || '2026-10-14');
-  const [verifyId, setVerifyId] = useState(initialStudent?.certId || 'ATD-INT-2026-0001');
-  const [offerLetterNo, setOfferLetterNo] = useState(initialStudent?.offerNo || 'ATD-OFL-2026-0001');
-  const [studentEmail, setStudentEmail] = useState(initialStudent?.email || 'sureshkumard706@gmail.com');
-  const [studentPhone, setStudentPhone] = useState(initialStudent?.phone || '+91 90473 33741');
-  const [modeOfWork, setModeOfWork] = useState('Offline');
+  const [studentName, setStudentName] = useState(firstStudent?.name || 'SURESH KUMAR D');
+  const [salutation, setSalutation] = useState(
+    firstStudent ? resolveStudentSalutation(firstStudent) : 'Mr.'
+  );
+  const [collegeName, setCollegeName] = useState(firstStudent?.college || 'Mahendra College of Engineering');
+  const [registerNo, setRegisterNo] = useState(firstStudent?.registerNumber || firstStudent?.id || '621523205106');
+  const [domain, setDomain] = useState(firstStudent?.domain || firstStudent?.course || 'FULL STACK WEB DEVELOPMENT');
+  const [projectTitle, setProjectTitle] = useState(
+    firstStudent?.project || firstStudent?.domain || firstStudent?.course || 'FULL STACK WEB DEVELOPMENT'
+  );
+  const [startDate, setStartDate] = useState(firstStudent?.startDate || '2026-09-14');
+  const [endDate, setEndDate] = useState(firstStudent?.endDate || '2026-10-14');
+  const [duration, setDuration] = useState(firstStudent?.duration || '30 Days');
+  const [issueDate, setIssueDate] = useState(
+    firstStudent?.issueDate || firstStudent?.endDate || firstStudent?.startDate || '2026-10-14'
+  );
+  const [verifyId, setVerifyId] = useState(initialFields?.verifyId || firstStudent?.certId || 'ATD-INT-2026-0001');
+  const [offerLetterNo, setOfferLetterNo] = useState(initialFields?.offerLetterNo || firstStudent?.offerNo || 'ATD-OFL-2026-0001');
+  const [studentEmail, setStudentEmail] = useState(firstStudent?.email || 'sureshkumard706@gmail.com');
+  const [studentPhone, setStudentPhone] = useState(firstStudent?.phone || '+91 90473 33741');
+  const [modeOfWork, setModeOfWork] = useState(firstStudent?.mode || 'Offline');
   const [udyamId, setUdyamId] = useState('UDYAM-TN-20-0242534');
   const [signatoryTitle, setSignatoryTitle] = useState('Founder, ATIDETO Technologies');
 
   // Attendance Certificate Specific Fields
-  const [department, setDepartment] = useState(initialStudent?.degree || 'Department of Computer Science and Engineering');
-  const [totalDays, setTotalDays] = useState<number>(26);
-  const [presentDays, setPresentDays] = useState<number>(26);
-  const [attendancePct, setAttendancePct] = useState<string>('100%');
+  const [department, setDepartment] = useState(
+    firstStudent ? formatStudentDepartment(firstStudent) : 'Department of Computer Science and Engineering'
+  );
+  const [totalDays, setTotalDays] = useState<number>(initialFields?.totalDays ?? 26);
+  const [presentDays, setPresentDays] = useState<number>(initialFields?.presentDays ?? 26);
+  const [attendancePct, setAttendancePct] = useState<string>(initialFields?.attendancePct || '100%');
   const [attendanceCertId, setAttendanceCertId] = useState<string>(
-    initialStudent?.attendanceCertId || 'ATD-ATT-2026-0001'
+    initialFields?.attendanceCertId || firstStudent?.attendanceCertId || 'ATD-ATT-2026-0001'
   );
 
   // Customization & Typography
@@ -363,16 +405,25 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   // QR Code Image Data URL
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [isExporting, setIsExporting] = useState(false);
+  const [isSavingDetails, setIsSavingDetails] = useState(false);
+  const [isApplyingBatch, setIsApplyingBatch] = useState(false);
   const [showFullViewModal, setShowFullViewModal] = useState<boolean>(false);
 
   // Batch ZIP download state
   const [showBatchZipModal, setShowBatchZipModal] = useState<boolean>(false);
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
   const [batchFormat, setBatchFormat] = useState<BatchFormat>('pdf');
+  const [batchDocScope, setBatchDocScope] = useState<'current' | 'all'>('current');
   const [isBatchProcessing, setIsBatchProcessing] = useState<boolean>(false);
   const [batchRenderItem, setBatchRenderItem] = useState<BatchZipItem | null>(null);
   const batchSessionRef = useRef<BatchZipSession | null>(null);
   const batchCanvasRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    exportingStudentId: exportingAllThreeId,
+    downloadAllThreeForStudent,
+    AllThreeExportHost
+  } = useAllThreeCertificatesDownload();
 
   const certContainerRef = useRef<HTMLDivElement>(null);
   const offerContainerRef = useRef<HTMLDivElement>(null);
@@ -410,7 +461,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   // Compute proportional fit scale
   const isLandscape = activeDocMode === 'certificate';
   const baseWidth = isLandscape ? 1414 : 850;
-  const baseHeight = activeDocMode === 'certificate' ? 1000 : activeDocMode === 'attendance' ? 1202 : 1277;
+  const baseHeight = isLandscape ? 1000 : 1202;
   const availWidth = Math.max(260, containerWidth - 32);
   const fitScale = Math.min(1, Math.max(0.15, availWidth / baseWidth));
   const effectiveScale = fitScale;
@@ -426,36 +477,38 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   const isBatchAllMode = selectedStudentId === 'ALL_COHORT';
 
   const populateStudentData = (st: StudentCohortRecord) => {
+    const fields = deriveStudentDocFields(st);
+    const sDate = st.startDate || '2026-09-14';
+    const eDate = st.endDate || '2026-10-14';
+    const resolvedDuration =
+      st.duration || (st.startDate && st.endDate ? computeDurationFromDates(st.startDate, st.endDate) : '') || '30 Days';
+
     setSelectedStudentId(st.id);
     setStudentName(st.name);
     setCollegeName(st.college);
     setRegisterNo(st.registerNumber || st.id);
-    setDomain(st.domain);
-    setStartDate(st.startDate || '2026-09-14');
-    setEndDate(st.endDate || '2026-10-14');
-    setDuration(st.duration || '30 Days');
-    setIssueDate(st.issueDate || '2026-10-14');
-    const num = st.certId ? st.certId.replace(/[^0-9]/g, '').slice(-4) : (st.id.replace(/[^0-9]/g, '').slice(-4) || '0001');
-    const padded = num.padStart(4, '0');
-    setVerifyId(st.certId && st.certId.startsWith('ATD-INT-2026-') ? st.certId : `ATD-INT-2026-${padded}`);
-    setOfferLetterNo(st.offerNo && st.offerNo.startsWith('ATD-OFL-2026-') ? st.offerNo : `ATD-OFL-2026-${padded}`);
-    setAttendanceCertId(st.attendanceCertId || `ATD-ATT-2026-${padded}`);
+    setDomain(st.domain || st.course || 'Full Stack Web Development');
+    setProjectTitle(st.project || st.domain || st.course || 'Full Stack Web Development');
+    setStartDate(sDate);
+    setEndDate(eDate);
+    setDuration(resolvedDuration);
+    setIssueDate(st.issueDate || st.endDate || st.startDate || '2026-10-14');
+    setVerifyId(fields.verifyId);
+    setOfferLetterNo(fields.offerLetterNo);
+    setAttendanceCertId(fields.attendanceCertId);
     setStudentEmail(st.email);
     setStudentPhone(st.phone);
-    setDepartment(st.degree || 'Department of Computer Science and Engineering');
+    setModeOfWork(st.mode || 'Offline');
+    setDepartment(formatStudentDepartment(st));
+    setSalutation(fields.salutation);
 
-    // Working days: standard 26 working days for 30 days duration (100% default attendance)
-    const workDays = 26;
-    const attPct = st.attendance !== undefined ? st.attendance : 100;
-    const attDays = Math.round(workDays * (attPct / 100));
+    const rawCalDays = st.startDate && st.endDate ? computeDaysBetweenDates(st.startDate, st.endDate) : 30;
+    const workDays = rawCalDays === 30 ? 26 : Math.max(1, Math.round(rawCalDays * (26 / 30)));
+    const attPctVal = st.attendance !== undefined ? Number(st.attendance) : 100;
+    const attDays = Math.min(workDays, Math.round(workDays * (attPctVal / 100)));
     setTotalDays(workDays);
     setPresentDays(attDays);
-    setAttendancePct(`${attPct}%`);
-
-    // Determine salutation
-    const femaleNames = ['srishanmathi', 'sailisha', 'prasantha', 'priya', 'shibiya', 'preethiroshini', 'priyadharshini', 'yoshika'];
-    const isFemale = femaleNames.some(fn => st.name.toLowerCase().includes(fn));
-    setSalutation(isFemale ? 'Ms.' : 'Mr.');
+    setAttendancePct(`${attPctVal}%`);
   };
 
   // Generate Stable Deterministic QR Code URL (Never changes across regenerations for the same student)
@@ -512,7 +565,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   };
 
   // Quick Action: Apply current dates, duration & issue date to ALL students in registry
-  const handleApplyDatesToAllStudents = () => {
+  const handleApplyDatesToAllStudents = async () => {
     const allIds = studentsList.map(s => s.id);
     const updates = {
       startDate,
@@ -522,7 +575,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
       college: collegeName,
       domain
     };
-    bulkUpdateStudentsInRegistry(allIds, updates);
+    await updateStudentsBulkInDb(allIds, updates).catch(() => false);
     toast.success(`⚡ Successfully applied Start Date (${startDate}), End Date (${endDate}), and Duration (${duration}) to all ${allIds.length} students!`);
   };
 
@@ -553,13 +606,186 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   const selectedStudent = studentsList.find(s => s.id === selectedStudentId);
   const isAlreadyGenerated = Boolean(selectedStudent?.certGenerated);
 
+  // Resolve students belonging to the same batch (matching QR campaign form batch first, then batch/college)
+  const sameBatchInfo = (() => {
+    if (isBatchAllMode || !selectedStudent) {
+      return {
+        students: studentsList,
+        isQrBatch: false,
+        label: `All Students (${studentsList.length})`
+      };
+    }
+
+    const qrId = String(selectedStudent.qrCampaignId || '').trim();
+    if (qrId) {
+      const matched = studentsList.filter(
+        (s) => String(s.qrCampaignId || '').trim() === qrId
+      );
+      if (matched.length > 0) {
+        return {
+          students: matched,
+          isQrBatch: true,
+          label: selectedStudent.academicBatch || selectedStudent.batch || `QR Batch (${qrId.slice(0, 12)})`
+        };
+      }
+    }
+
+    const collegeKey = normalizeCollege(selectedStudent.college).toLowerCase();
+    const batchKey = String(selectedStudent.academicBatch || selectedStudent.batch || '')
+      .trim()
+      .toLowerCase();
+
+    if (batchKey) {
+      const matched = studentsList.filter(
+        (s) =>
+          normalizeCollege(s.college).toLowerCase() === collegeKey &&
+          String(s.academicBatch || s.batch || '').trim().toLowerCase() === batchKey
+      );
+      if (matched.length > 0) {
+        return {
+          students: matched,
+          isQrBatch: false,
+          label: selectedStudent.academicBatch || selectedStudent.batch || 'Same Batch'
+        };
+      }
+    }
+
+    const matchedByCollegeAndDates = studentsList.filter(
+      (s) =>
+        normalizeCollege(s.college).toLowerCase() === collegeKey &&
+        String(s.startDate || '') === String(selectedStudent.startDate || '') &&
+        String(s.endDate || '') === String(selectedStudent.endDate || '')
+    );
+
+    return {
+      students: matchedByCollegeAndDates.length > 0 ? matchedByCollegeAndDates : [selectedStudent],
+      isQrBatch: false,
+      label: selectedStudent.college || 'Same Batch'
+    };
+  })();
+
+  const buildCurrentStudentUpdates = (): Partial<StudentCohortRecord> => {
+    const parsedPct = parseFloat(attendancePct);
+    return {
+      name: studentName,
+      college: collegeName,
+      registerNumber: registerNo,
+      department,
+      mode: modeOfWork,
+      domain,
+      course: domain,
+      ...(selectedCertVariant === 'project' ? { project: projectTitle } : {}),
+      startDate,
+      endDate,
+      duration,
+      issueDate,
+      certId: verifyId,
+      offerNo: offerLetterNo,
+      attendanceCertId,
+      email: studentEmail,
+      phone: studentPhone,
+      ...(!isNaN(parsedPct) ? { attendance: parsedPct } : {})
+    };
+  };
+
+  const buildCommonBatchUpdates = () => ({
+    college: collegeName,
+    domain,
+    course: domain,
+    department,
+    mode: modeOfWork,
+    startDate,
+    endDate,
+    duration,
+    issueDate
+  });
+
+  // Save updated common & student details to local registry, Cloud RTDB, and MySQL
+  const handleSaveCommonDetails = async () => {
+    try {
+      setIsSavingDetails(true);
+      if (isBatchAllMode) {
+        const allIds = studentsList.map((s) => s.id);
+        const commonUpdates = buildCommonBatchUpdates();
+        const res = await updateStudentsBulkInDb(allIds, commonUpdates);
+        if (onStudentUpdated && res.students[0]) {
+          onStudentUpdated(res.students[0]);
+        }
+        toast.success(`Saved common details across all ${allIds.length} students.`);
+        return;
+      }
+
+      const updates = buildCurrentStudentUpdates();
+      await updateStudentInDb(selectedStudentId, updates);
+      const refreshed = getStoredStudents().find((s) => s.id === selectedStudentId);
+      if (refreshed && onStudentUpdated) {
+        onStudentUpdated(refreshed);
+      }
+      toast.success(`Saved updated information for ${studentName}.`);
+    } catch (err) {
+      console.error('[Studio] Failed to save student details:', err);
+      toast.error('Failed to save details. Please try again.');
+    } finally {
+      setIsSavingDetails(false);
+    }
+  };
+
+  // Apply updated common details (college, domain, dates, duration, dept, mode) across all students in the same QR/cohort batch
+  const handleApplyCommonDetailsToSameBatch = async () => {
+    const batchIds = sameBatchInfo.students.map((s) => s.id);
+    if (batchIds.length === 0) {
+      toast.error('No students found in the active batch.');
+      return;
+    }
+
+    try {
+      setIsApplyingBatch(true);
+      if (!isBatchAllMode && selectedStudentId) {
+        await updateStudentInDb(selectedStudentId, buildCurrentStudentUpdates());
+      }
+
+      const commonUpdates = buildCommonBatchUpdates();
+      const res = await updateStudentsBulkInDb(batchIds, commonUpdates);
+      const refreshedCurrent = !isBatchAllMode
+        ? res.students.find((s) => s.id === selectedStudentId) || res.students[0]
+        : res.students[0];
+      if (refreshedCurrent && onStudentUpdated) {
+        onStudentUpdated(refreshedCurrent);
+      }
+      toast.success(
+        `Applied common details (${domain}, ${startDate} → ${endDate}, ${duration}) to ${batchIds.length} student${
+          batchIds.length === 1 ? '' : 's'
+        } in ${sameBatchInfo.label}.`
+      );
+    } catch (err) {
+      console.error('[Studio] Failed to apply common details to batch:', err);
+      toast.error('Could not apply common details to the batch.');
+    } finally {
+      setIsApplyingBatch(false);
+    }
+  };
+
   // Save / Issue / Regenerate Document
   const handleSaveAndIssue = () => {
+    const nowIso = new Date().toISOString();
+    const todayDate = nowIso.slice(0, 10);
+    const completionPatch: Partial<StudentCohortRecord> =
+      activeDocMode === 'offer-letter'
+        ? { offerLetterStatus: 'sent', offerLetterDate: todayDate }
+        : activeDocMode === 'attendance'
+        ? { attendanceCertificateStatus: 'generated', attendanceCertificateDate: todayDate }
+        : selectedCertVariant === 'course'
+        ? { courseCompletionStatus: 'certified', courseCompletionDate: todayDate }
+        : selectedCertVariant === 'project'
+        ? { projectCompletionStatus: 'certified', projectCompletionDate: todayDate }
+        : { internshipCompletionStatus: 'certified', internshipCompletionDate: todayDate };
+
     if (isBatchAllMode || syncDatesToAllStudents) {
       const allIds = studentsList.map(s => s.id);
       const updates = {
         college: collegeName,
         domain,
+        course: domain,
         startDate,
         endDate,
         duration,
@@ -567,9 +793,12 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
         status: 'active' as const,
         certGenerated: true,
         sentToAdministration: true,
-        certGeneratedAt: new Date().toISOString()
+        certGeneratedAt: nowIso,
+        ...completionPatch
       };
       const updatedList = bulkUpdateStudentsInRegistry(allIds, updates);
+      void updateStudentsBulkInDb(allIds, updates).catch(() => false);
+      void saveCloudStudents(updatedList).catch(() => false);
       if (onStudentUpdated && updatedList[0]) {
         onStudentUpdated(updatedList[0]);
       }
@@ -578,23 +807,34 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
     }
 
     const isPreviouslyGenerated = Boolean(selectedStudent?.certGenerated);
-    const updated = updateStudentInRegistry(selectedStudentId, {
+    const parsedPct = parseFloat(attendancePct);
+    const singleUpdates: Partial<StudentCohortRecord> = {
       name: studentName,
       college: collegeName,
+      registerNumber: registerNo,
+      department,
+      mode: modeOfWork,
       domain,
+      course: domain,
+      ...(selectedCertVariant === 'project' ? { project: projectTitle } : {}),
       startDate,
       endDate,
       duration,
       issueDate,
       certId: verifyId,
       offerNo: offerLetterNo,
+      attendanceCertId,
       email: studentEmail,
       phone: studentPhone,
+      ...(!isNaN(parsedPct) ? { attendance: parsedPct } : {}),
       status: 'active',
       certGenerated: true,
       sentToAdministration: true,
-      certGeneratedAt: new Date().toISOString()
-    });
+      certGeneratedAt: nowIso,
+      ...completionPatch
+    };
+    const updated = updateStudentInRegistry(selectedStudentId, singleUpdates);
+    void updateStudentInDb(selectedStudentId, singleUpdates).catch(() => false);
     const found = updated.find(s => s.id === selectedStudentId);
     if (found && onStudentUpdated) {
       onStudentUpdated(found);
@@ -737,11 +977,20 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
     showBatchProgressToast(0, selectedStudents.length, 'Preparing documents...');
 
     try {
-      const items: BatchZipItem[] = await Promise.all(
+      const singleMode: BatchDocMode =
+        activeDocMode === 'certificate' && selectedCertVariant === 'project'
+          ? 'project-certificate'
+          : activeDocMode;
+      const modesToExport: BatchDocMode[] =
+        batchDocScope === 'all'
+          ? ['certificate', 'project-certificate', 'offer-letter', 'attendance']
+          : [singleMode];
+
+      const itemsNested = await Promise.all(
         selectedStudents.map(async (st) => {
           const fields = deriveStudentDocFields(st);
           let itemQrCodeUrl: string | undefined;
-          if (activeDocMode === 'certificate') {
+          if (modesToExport.includes('certificate') || modesToExport.includes('project-certificate')) {
             try {
               itemQrCodeUrl = await QRCode.toDataURL(getVerificationUrl(fields.verifyId), {
                 width: 250,
@@ -753,22 +1002,29 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
               itemQrCodeUrl = undefined;
             }
           }
-          return {
-            student: st,
-            mode: activeDocMode,
-            qrCodeUrl: itemQrCodeUrl,
-            filename: buildBatchDocumentFilename(st, activeDocMode, batchFormat),
-            fields
-          } satisfies BatchZipItem;
+          return modesToExport.map(
+            (docMode) =>
+              ({
+                student: st,
+                mode: docMode,
+                qrCodeUrl:
+                  docMode === 'certificate' || docMode === 'project-certificate'
+                    ? itemQrCodeUrl
+                    : undefined,
+                filename: buildBatchDocumentFilename(st, docMode, batchFormat),
+                fields
+              }) satisfies BatchZipItem
+          );
         })
       );
+      const items: BatchZipItem[] = itemsNested.flat();
 
       batchSessionRef.current = {
         items,
         index: 0,
         files: [],
         format: batchFormat,
-        archiveName: buildBatchArchiveName(activeDocMode, batchFormat)
+        archiveName: buildBatchArchiveName(batchDocScope === 'all' ? 'all' : singleMode, batchFormat)
       };
       showBatchProgressToast(0, items.length, items[0].student.name);
       setBatchRenderItem(items[0]);
@@ -782,57 +1038,24 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   };
 
   const getBatchCertificateData = (item: BatchZipItem) => {
-    const st = item.student;
-    return {
-      name: st.name,
-      college: st.college,
-      id: st.registerNumber || st.id,
-      domain: st.domain,
-      startDate: st.startDate || '2026-09-14',
-      endDate: st.endDate || '2026-10-14',
-      duration: st.duration || '30 Days',
-      issueDate: st.issueDate || '2026-10-14',
-      certId: item.fields.verifyId
-    };
+    const base = getStudentCertificateCanvasData(item.student, item.fields);
+    if (
+      (item.mode === 'project-certificate' || selectedCertVariant === 'project') &&
+      item.student.id === selectedStudentId
+    ) {
+      return {
+        ...base,
+        projectTitle: (projectTitle || '').trim() || base.projectTitle
+      };
+    }
+    return base;
   };
 
-  const getBatchOfferLetterData = (item: BatchZipItem) => {
-    const st = item.student;
-    return {
-      studentName: st.name,
-      collegeName: st.college,
-      studentEmail: st.email,
-      studentPhone: st.phone,
-      domain: st.domain,
-      duration: st.duration || '30 Days',
-      startDate: st.startDate || '2026-09-14',
-      endDate: st.endDate || '2026-10-14',
-      offerLetterNo: item.fields.offerLetterNo,
-      issueDate: st.issueDate || '2026-10-14',
-      salutation: item.fields.salutation,
-      mode: modeOfWork
-    };
-  };
+  const getBatchOfferLetterData = (item: BatchZipItem) =>
+    getStudentOfferLetterCanvasData(item.student, item.fields, modeOfWork);
 
-  const getBatchAttendanceData = (item: BatchZipItem) => {
-    const st = item.student;
-    return {
-      studentName: st.name,
-      collegeName: st.college,
-      department: st.degree || 'Department of Computer Science and Engineering',
-      registerNo: st.registerNumber || st.id,
-      domain: st.domain,
-      duration: st.duration || '30 Days',
-      startDate: st.startDate || '2026-09-14',
-      endDate: st.endDate || '2026-10-14',
-      totalDays: item.fields.totalDays,
-      totalWorkingDays: item.fields.totalDays,
-      presentDays: item.fields.presentDays,
-      attendancePct: item.fields.attendancePct,
-      certId: item.fields.attendanceCertId,
-      issueDate: st.issueDate || '2026-10-14'
-    };
-  };
+  const getBatchAttendanceData = (item: BatchZipItem) =>
+    getStudentAttendanceCanvasData(item.student, item.fields);
 
   // Sequentially render each selected document off-screen, then bundle into a ZIP.
   useEffect(() => {
@@ -853,15 +1076,11 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
         const el = batchCanvasRef.current;
         if (!el) throw new Error('Off-screen document host was not ready.');
 
-        const isLandscape = batchRenderItem.mode === 'certificate';
+        const isLandscape =
+          batchRenderItem.mode === 'certificate' || batchRenderItem.mode === 'project-certificate';
         const options = {
           canonicalWidth: isLandscape ? 1414 : 850,
-          canonicalHeight:
-            batchRenderItem.mode === 'certificate'
-              ? 1000
-              : batchRenderItem.mode === 'attendance'
-              ? 1202
-              : 1277,
+          canonicalHeight: isLandscape ? 1000 : 1202,
           orientation: isLandscape ? ('landscape' as const) : ('portrait' as const),
           scale: DEFAULT_EXPORT_SCALE
         };
@@ -975,6 +1194,8 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
               <Briefcase size={20} />
             ) : activeDocMode === 'attendance' ? (
               <CalendarCheck size={20} />
+            ) : selectedCertVariant === 'project' ? (
+              <FolderGit2 size={20} />
             ) : (
               <Award size={20} />
             )}
@@ -999,18 +1220,37 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
         </div>
 
         {/* Mode Toggle Pills */}
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
           <button
             type="button"
-            onClick={() => setActiveDocMode('certificate')}
+            onClick={() => {
+              setActiveDocMode('certificate');
+              setSelectedCertVariant(initialCertVariant === 'course' ? 'course' : 'internship');
+            }}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeDocMode === 'certificate'
+              activeDocMode === 'certificate' && selectedCertVariant !== 'project'
                 ? 'bg-white text-blue-600 shadow-xs border border-slate-200'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Award size={13} />
-            <span>{certificateShortLabel}</span>
+            <span>{baseCompletionTabLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveDocMode('certificate');
+              setSelectedCertVariant('project');
+            }}
+            title="Project Completion Certificate"
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              activeDocMode === 'certificate' && selectedCertVariant === 'project'
+                ? 'bg-white text-blue-600 shadow-xs border border-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FolderGit2 size={13} />
+            <span>Project Completion</span>
           </button>
           <button
             type="button"
@@ -1258,6 +1498,21 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                   className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 font-semibold text-blue-700 focus:bg-white focus:outline-none focus:border-blue-600"
                 />
               </div>
+
+              {activeDocMode === 'certificate' && selectedCertVariant === 'project' && (
+                <div className="space-y-1 sm:col-span-2 lg:col-span-4">
+                  <label className="font-bold text-slate-700">
+                    Project Title <span className="text-[11px] font-medium text-sky-700">(Centered on Project Completion Certificate)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={projectTitle}
+                    onChange={(e) => setProjectTitle(e.target.value)}
+                    placeholder="e.g. AI-Powered Smart Attendance & Enterprise Analytics ERP"
+                    className="w-full px-3 py-2 rounded-lg bg-sky-50/60 border border-sky-300 font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-sky-600"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Dates & Duration with Workable Calendar Pickers and Multiple Student Update */}
@@ -1270,7 +1525,19 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleApplyDatesToAllStudents}
+                    disabled={isApplyingBatch || isSavingDetails}
+                    onClick={() => void handleApplyCommonDetailsToSameBatch()}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[11px] flex items-center gap-1.5 shadow-2xs transition cursor-pointer active:scale-95"
+                    title={`Apply College, Domain, Dates, Duration & Issue Date to ${sameBatchInfo.students.length} students in ${sameBatchInfo.label}`}
+                  >
+                    {sameBatchInfo.isQrBatch ? <QrCode size={11} /> : <Users size={11} />}
+                    <span>
+                      Apply to Same Batch ({sameBatchInfo.students.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyDatesToAllStudents()}
                     className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-2xs transition cursor-pointer active:scale-95"
                     title="Apply current Start Date, End Date, Duration, and Issue Date to all enrolled candidates"
                   >
@@ -1323,22 +1590,20 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                       onChange={(e) => {
                         const newStart = e.target.value;
                         setStartDate(newStart);
-                        let autoEnd = '';
-                        if (newStart && duration) {
-                          autoEnd = computeEndDateFromDuration(newStart, duration);
-                          if (autoEnd) {
-                            setEndDate(autoEnd);
-                            const days = computeDaysBetweenDates(newStart, autoEnd);
-                            setTotalDays(days);
-                            const newPresent = Math.min(days, Math.round(days * 0.933));
-                            setPresentDays(newPresent);
-                            setAttendancePct(`${((newPresent / days) * 100).toFixed(1)}%`);
-                          }
+                        if (newStart && endDate) {
+                          const days = computeDaysBetweenDates(newStart, endDate);
+                          const workDays = days === 30 ? 26 : Math.max(1, Math.round(days * (26 / 30)));
+                          const currentPct = parseFloat(attendancePct);
+                          const pctRatio = !isNaN(currentPct) ? Math.min(100, Math.max(0, currentPct)) / 100 : 1;
+                          setTotalDays(workDays);
+                          const newPresent = Math.min(workDays, Math.round(workDays * pctRatio));
+                          setPresentDays(newPresent);
+                          const nextPct = (newPresent / workDays) * 100;
+                          setAttendancePct(`${Number.isInteger(nextPct) ? nextPct : nextPct.toFixed(1)}%`);
                         }
                         if (syncDatesToAllStudents || isBatchAllMode) {
                           bulkUpdateStudentsInRegistry(studentsList.map(s => s.id), {
-                            startDate: newStart,
-                            ...(autoEnd ? { endDate: autoEnd } : {})
+                            startDate: newStart
                           });
                         }
                       }}
@@ -1370,7 +1635,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                       <Calendar size={13} className="text-emerald-600" />
                       <span>End Date</span>
                     </label>
-                    <span className="text-[10px] text-emerald-600 font-semibold">Auto / Editable</span>
+                    <span className="text-[10px] text-emerald-600 font-semibold">Editable</span>
                   </div>
                   <div className="relative">
                     <input
@@ -1387,20 +1652,20 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                       onChange={(e) => {
                         const newEnd = e.target.value;
                         setEndDate(newEnd);
-                        let autoDur = '';
                         if (startDate && newEnd) {
-                          autoDur = computeDurationFromDates(startDate, newEnd);
-                          if (autoDur) setDuration(autoDur);
                           const days = computeDaysBetweenDates(startDate, newEnd);
-                          setTotalDays(days);
-                          const newPresent = Math.min(days, Math.round(days * 0.933));
+                          const workDays = days === 30 ? 26 : Math.max(1, Math.round(days * (26 / 30)));
+                          const currentPct = parseFloat(attendancePct);
+                          const pctRatio = !isNaN(currentPct) ? Math.min(100, Math.max(0, currentPct)) / 100 : 1;
+                          setTotalDays(workDays);
+                          const newPresent = Math.min(workDays, Math.round(workDays * pctRatio));
                           setPresentDays(newPresent);
-                          setAttendancePct(`${((newPresent / days) * 100).toFixed(1)}%`);
+                          const nextPct = (newPresent / workDays) * 100;
+                          setAttendancePct(`${Number.isInteger(nextPct) ? nextPct : nextPct.toFixed(1)}%`);
                         }
                         if (syncDatesToAllStudents || isBatchAllMode) {
                           bulkUpdateStudentsInRegistry(studentsList.map(s => s.id), {
-                            endDate: newEnd,
-                            ...(autoDur ? { duration: autoDur } : {})
+                            endDate: newEnd
                           });
                         }
                       }}
@@ -1432,7 +1697,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                       <Clock size={13} className="text-amber-600" />
                       <span>Duration</span>
                     </label>
-                    <span className="text-[10px] text-amber-600 font-semibold">Auto syncs</span>
+                    <span className="text-[10px] text-amber-600 font-semibold">Manual / Custom</span>
                   </div>
                   <input
                     type="text"
@@ -1440,22 +1705,9 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                     onChange={(e) => {
                       const newDur = e.target.value;
                       setDuration(newDur);
-                      let autoEnd = '';
-                      if (startDate && newDur) {
-                        autoEnd = computeEndDateFromDuration(startDate, newDur);
-                        if (autoEnd) {
-                          setEndDate(autoEnd);
-                          const days = computeDaysBetweenDates(startDate, autoEnd);
-                          const workDays = Math.max(1, Math.round(days * (26 / 30)));
-                          setTotalDays(workDays);
-                          setPresentDays(workDays);
-                          setAttendancePct('100%');
-                        }
-                      }
                       if (syncDatesToAllStudents || isBatchAllMode) {
                         bulkUpdateStudentsInRegistry(studentsList.map(s => s.id), {
-                          duration: newDur,
-                          ...(autoEnd ? { endDate: autoEnd } : {})
+                          duration: newDur
                         });
                       }
                     }}
@@ -1516,14 +1768,14 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                 </div>
               </div>
 
-              {/* Duration Auto-Chooser Chips */}
+              {/* Quick Duration Preset Chips */}
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
                   <Clock size={12} className="text-slate-400" />
-                  Auto Duration Presets:
+                  Duration Presets:
                 </span>
                 {[
-                  { label: '30 Days', dur: '30 Days', defaultEnd: '2026-10-14' },
+                  { label: '30 Days', dur: '30 Days' },
                   { label: '15 Days', dur: '15 Days' },
                   { label: '1 Month', dur: '1 Month' },
                   { label: '2 Months', dur: '2 Months' },
@@ -1535,36 +1787,13 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                     type="button"
                     onClick={() => {
                       setDuration(preset.dur);
-                      let computedEnd = '';
-                      if (preset.dur === '30 Days' && (!startDate || startDate === '2026-09-14' || startDate === '2026-09-04')) {
-                        setStartDate('2026-09-14');
-                        computedEnd = '2026-10-14';
-                        setEndDate('2026-10-14');
-                        setIssueDate('2026-10-14');
-                        setTotalDays(26);
-                        setPresentDays(26);
-                        setAttendancePct('100%');
-                      } else if (startDate) {
-                        computedEnd = computeEndDateFromDuration(startDate, preset.dur);
-                        if (computedEnd) {
-                          setEndDate(computedEnd);
-                          setIssueDate(computedEnd);
-                          const days = computeDaysBetweenDates(startDate, computedEnd);
-                          const workDays = Math.max(1, Math.round(days * (26 / 30)));
-                          setTotalDays(workDays);
-                          setPresentDays(workDays);
-                          setAttendancePct('100%');
-                        }
-                      }
                       if (syncDatesToAllStudents || isBatchAllMode) {
                         bulkUpdateStudentsInRegistry(studentsList.map(s => s.id), {
-                          duration: preset.dur,
-                          startDate: startDate || '2026-09-14',
-                          ...(computedEnd ? { endDate: computedEnd, issueDate: computedEnd } : {})
+                          duration: preset.dur
                         });
-                        toast.success(`Applied ${preset.dur} schedule to all ${studentsList.length} students!`);
+                        toast.success(`Applied ${preset.dur} duration to all ${studentsList.length} students!`);
                       } else {
-                        toast.info(`Auto-computed End Date: ${computedEnd || endDate} (${preset.dur})`);
+                        toast.info(`Updated duration to ${preset.dur}`);
                       }
                     }}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer border ${
@@ -1648,7 +1877,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                   <Briefcase size={14} />
                   <span>Offer Letter Addressee & Dispatch Parameters</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700">Candidate Salutation</label>
                     <select
@@ -1660,6 +1889,16 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                       <option value="Ms.">Ms.</option>
                       <option value="Mrs.">Mrs.</option>
                     </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Mode of Work</label>
+                    <input
+                      type="text"
+                      value={modeOfWork}
+                      onChange={(e) => setModeOfWork(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 font-semibold text-slate-900"
+                      placeholder="Offline / Industrial Hybrid"
+                    />
                   </div>
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700">Candidate Email</label>
@@ -1713,6 +1952,51 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                   onChange={(e) => setAttendanceCertId(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 font-mono font-bold text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600"
                 />
+              </div>
+            </div>
+
+            {/* Save Details & Apply Common Details to Same Batch Action Bar */}
+            <div className="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-[11px] text-slate-600">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-700">
+                  {sameBatchInfo.isQrBatch ? (
+                    <QrCode size={12} className="text-blue-600 shrink-0" />
+                  ) : (
+                    <Users size={12} className="text-slate-600 shrink-0" />
+                  )}
+                  <span>
+                    {sameBatchInfo.isQrBatch ? 'QR Batch:' : 'Batch:'}{' '}
+                    <strong className="text-slate-900">{sameBatchInfo.label}</strong> ({sameBatchInfo.students.length})
+                  </span>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSavingDetails || isApplyingBatch}
+                  onClick={() => void handleSaveCommonDetails()}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
+                  title="Save edited details for the current student to Administration & Database"
+                >
+                  {isSavingDetails ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                  <span>{isSavingDetails ? 'Saving...' : 'Save Information'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isApplyingBatch || isSavingDetails}
+                  onClick={() => void handleApplyCommonDetailsToSameBatch()}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
+                  title={`Apply College, Domain, Dates, Duration, Issue Date & Dept to all ${sameBatchInfo.students.length} students in this batch`}
+                >
+                  {isApplyingBatch ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />}
+                  <span>
+                    {isApplyingBatch
+                      ? 'Applying...'
+                      : `Apply Common Details to Same Batch (${sameBatchInfo.students.length})`}
+                  </span>
+                </button>
               </div>
             </div>
           </div>
@@ -2047,7 +2331,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                   : 'Official Internship Offer Letter'}
               </span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                {activeDocMode === 'certificate' ? 'A4 Landscape (1414×1000)' : activeDocMode === 'attendance' ? 'A4 Portrait (850×1202)' : 'A4 Portrait (850×1277)'}
+                {activeDocMode === 'certificate' ? 'A4 Landscape (1414×1000)' : 'A4 Portrait (850×1202)'}
               </span>
             </div>
 
@@ -2080,6 +2364,71 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
               >
                 <Download size={13} />
                 <span>Official PDF</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isExporting || isBatchProcessing || Boolean(exportingAllThreeId) || isBatchAllMode || !selectedStudent}
+                onClick={() => {
+                  if (!selectedStudent) return;
+                  void downloadAllThreeForStudent(
+                    {
+                      ...selectedStudent,
+                      name: studentName,
+                      college: collegeName,
+                      registerNumber: registerNo,
+                      department,
+                      mode: modeOfWork,
+                      gender:
+                        salutation === 'Ms.' || salutation === 'Mrs.'
+                          ? 'Female'
+                          : selectedStudent.gender || 'Male',
+                      domain,
+                      course: domain,
+                      project: (projectTitle || '').trim() || selectedStudent.project,
+                      attendance: !isNaN(parseFloat(attendancePct))
+                        ? parseFloat(attendancePct)
+                        : selectedStudent.attendance ?? 100,
+                      startDate,
+                      endDate,
+                      duration,
+                      issueDate,
+                      certId: verifyId,
+                      offerNo: offerLetterNo,
+                      attendanceCertId,
+                      email: studentEmail,
+                      phone: studentPhone
+                    },
+                    {
+                      certVariant: selectedCertVariant,
+                      modeOfWork,
+                      nameFont,
+                      nameColor,
+                      nameSize,
+                      signatoryTitle,
+                      udyamId,
+                      overallScale,
+                      logoHeight,
+                      certTitleSize,
+                      domainFontSize,
+                      domainMarginTop,
+                      domainMarginBottom,
+                      bodyFontSize,
+                      qrSize,
+                      metaFontSize,
+                      footerFontSize
+                    }
+                  );
+                }}
+                className="px-4 py-2 bg-slate-900 hover:bg-black text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                title="Download Completion Certificate, Project Completion Certificate, Offer Letter, and Attendance Certificate for this student in 1 click"
+              >
+                {exportingAllThreeId ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Download size={13} />
+                )}
+                <span>{exportingAllThreeId ? 'Exporting 4 Docs...' : 'Download All 4 (PDF ZIP)'}</span>
               </button>
 
               <button
@@ -2125,13 +2474,14 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
             >
               {activeDocMode === 'certificate' && (
                 <AuthenticCertificateCanvas
-                  variant={certVariant}
+                  variant={selectedCertVariant}
                   containerRef={certContainerRef}
                   data={{
                     name: studentName,
                     college: collegeName,
                     id: registerNo,
                     domain: domain,
+                    projectTitle: projectTitle,
                     startDate: startDate,
                     endDate: endDate,
                     duration: duration,
@@ -2212,12 +2562,13 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
         isOpen={showFullViewModal}
         onClose={() => setShowFullViewModal(false)}
         docType={activeDocMode}
-        certVariant={certVariant}
+        certVariant={selectedCertVariant}
         data={{
           name: studentName,
           college: collegeName,
           id: registerNo,
           domain: domain,
+          projectTitle: projectTitle,
           startDate: startDate,
           endDate: endDate,
           duration: duration,
@@ -2286,7 +2637,9 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                   <p className="text-xs text-slate-500">
                     Select students to export{' '}
                     {activeDocMode === 'certificate'
-                      ? 'completion certificates'
+                      ? selectedCertVariant === 'project'
+                        ? 'project completion certificates'
+                        : 'completion certificates'
                       : activeDocMode === 'attendance'
                       ? 'attendance certificates'
                       : 'offer letters'}{' '}
@@ -2324,29 +2677,55 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                   {batchSelectedIds.length}/{studentsList.length} selected
                 </span>
               </div>
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
-                <button
-                  type="button"
-                  onClick={() => setBatchFormat('pdf')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                    batchFormat === 'pdf'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBatchFormat('png')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                    batchFormat === 'png'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  PNG
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+                  <button
+                    type="button"
+                    onClick={() => setBatchDocScope('current')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      batchDocScope === 'current'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Current Doc
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchDocScope('all')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      batchDocScope === 'all'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    All 4 Certs / Student
+                  </button>
+                </div>
+                <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+                  <button
+                    type="button"
+                    onClick={() => setBatchFormat('pdf')}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      batchFormat === 'pdf'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchFormat('png')}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      batchFormat === 'png'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    PNG
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -2430,11 +2809,17 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
             zIndex: 0
           }}
         >
-          {batchRenderItem.mode === 'certificate' && (
+          {(batchRenderItem.mode === 'certificate' || batchRenderItem.mode === 'project-certificate') && (
             <AuthenticCertificateCanvas
-              key={batchRenderItem.student.id}
+              key={`${batchRenderItem.student.id}-${batchRenderItem.mode}`}
               containerRef={batchCanvasRef}
-              variant={certVariant}
+              variant={
+                batchRenderItem.mode === 'project-certificate'
+                  ? 'project'
+                  : selectedCertVariant === 'course'
+                  ? 'course'
+                  : 'internship'
+              }
               data={getBatchCertificateData(batchRenderItem)}
               qrCodeUrl={batchRenderItem.qrCodeUrl}
               scale={1}
@@ -2474,6 +2859,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
         </div>
       )}
 
+      {AllThreeExportHost}
     </div>
   );
 };

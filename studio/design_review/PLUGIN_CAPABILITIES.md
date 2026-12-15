@@ -1,0 +1,17 @@
+# Atideto Technologies • capability and usage record
+
+Design review, 13 December 2026. The session advertised 96 cloud skills, six executor skills and 424 entries in its nested tool registry. The machine-readable inventory contains their names. The cloud browser and conversation controls are separate surfaces. Advertised capabilities and operations successfully executed are distinct.
+
+| Provider | Workflow applied | Result in this review | Access and alternative |
+|---|---|---|---|
+| Product Design | Index and Ideate | Three independent visual targets, each with one desktop and one mobile composition. The selected image will guide implementation. | Context came from the two attachments and live brand inspection. Additional named context helpers were absent from the advertised catalog. |
+| Creative Production | Produce, Styles | Defined subject, light, focal point, text-safe area, responsive crop and evidence status for each concept. One scene brief per image. | The native creative board action was absent. Built-in ImageGen delivered three individual proofs. |
+| ImageGen | Native generation | Created the three original PNG concept boards included here. | Existing session access. No API key, paid stock, third-party reference artwork or separate paid generation requests. |
+| Adobe for Creativity | Adobe Fonts, named family searches | Confirmed Source Serif 4 Regular and IBM Plex Sans Condensed Regular in the Adobe catalog. The families inform the editorial and screening type studies. | Read-only discovery. No kit activation, stock licensing or paid fonts. Final webfont files require redistribution rights from their upstream source. |
+| HyperFrames | Typography and Motion Principles | Applied hierarchy, hold time and entrance/exit guidance to three direction-specific motion storyboards. | This review contains static targets. The HyperFrames CLI was absent from PATH. FFmpeg is available for free local encoding. |
+| Superpowers | Brainstorming, Verification Before Completion | Compared the approaches by the buyer's first action and established the selection gate. Checked source images, scene identities and the review archive. | A website build or browser QA pass is a later milestone. |
+| Work browser and web retrieval | Live identity, studio references, typography and editorial sites | Observed official brand artwork, CSS colors, site contact links and three studio homepages. Activated Ordinary Folk's reel and observed its media dialog. | External pages inform decisions only. No external portfolio footage is included in the designs. |
+| Local workspace | Source inspection, packaging | Read both attachments, inventoried tooling, checked the delivered PNGs and prepared the review ZIP. | Node 24.24.0, npm 11.21.3, Python, Playwright 1.62.0, FFmpeg 7.1.6, Blender, ImageMagick and Inkscape are present. The system chromium launcher's target is missing. Browser execution for implementation QA requires a working executable or the Work browser. |
+| Other advertised integrations | Availability inventory only | No need for a second design template tool, external host, third-party media store or messaging workflow at this stage. | No deployment, purchase, external outreach or account change. Account-specific quotas were not exposed by these read-only operations. |
+
+The project archive will record build-stage use separately. No production code, tested interactions or rendered reel is represented by this review.

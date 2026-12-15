@@ -35,7 +35,6 @@ import {
 } from '@/constants/internshipDomains';
 import {
   calculateAutomaticEndDate,
-  calculateDurationFromDates,
   DEGREE_OPTIONS,
   SPECIALIZATION_OPTIONS
 } from '@/constants/registrationOptions';
@@ -95,6 +94,7 @@ interface FormState {
   mode: string;
   startDate: string;
   endDate: string;
+  duration: string;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -116,7 +116,8 @@ const initialForm = (collegeName = ''): FormState => ({
   customDomain: '',
   mode: MODES[0],
   startDate: today(),
-  endDate: calculateAutomaticEndDate(today(), '30 Days')
+  endDate: calculateAutomaticEndDate(today(), '30 Days'),
+  duration: '30 Days'
 });
 
 const labelClass = 'text-[11px] font-extrabold uppercase tracking-wider text-slate-500';
@@ -174,7 +175,8 @@ export default function QrRegistration() {
             ...prev,
             collegeName: found.collegeName || prev.collegeName,
             startDate: start,
-            endDate: end
+            endDate: end,
+            duration: found.duration || prev.duration
           };
         });
       }
@@ -184,11 +186,6 @@ export default function QrRegistration() {
       cancelled = true;
     };
   }, [qrId]);
-
-  const duration = useMemo(
-    () => calculateDurationFromDates(form.startDate, form.endDate),
-    [form.startDate, form.endDate]
-  );
 
   const update = (patch: Partial<FormState>) => setForm(prev => ({ ...prev, ...patch }));
 
@@ -210,7 +207,8 @@ export default function QrRegistration() {
     if (!resolvedDomain) return 'Please select or type your internship domain.';
     if (!form.startDate) return 'Please choose your preferred start date.';
     if (!form.endDate) return 'Please choose your preferred end date.';
-    if (!duration || duration === '0 Days') return 'End date must be after the start date.';
+    if (form.endDate < form.startDate) return 'End date must be on or after the start date.';
+    if (!form.duration.trim()) return 'Please enter your internship duration.';
     return null;
   };
 
@@ -231,8 +229,40 @@ export default function QrRegistration() {
     const regId = `AT-REG-2026-${stamp}`;
     const studentId = `AT-STU-2026-${stamp}`;
 
-    // QR submission is the critical write — it powers the admin dashboard.
+    // Submit directly to SQL / QR intake backend first so active campaign & duplicate rules are enforced
     try {
+      const apiRes = await submitRegistrationToDb({
+        qrId,
+        regId,
+        studentId,
+        studentName: name,
+        email: form.email.trim().toLowerCase(),
+        phone: fullPhone,
+        college: form.collegeName.trim(),
+        degree: resolvedDegree,
+        department: resolvedDepartment,
+        gradYear: (form.academicBatch.match(/\b(20\d{2})\b/) || [])[1] || '',
+        academicBatch: form.academicBatch.trim(),
+        registerNo: form.registerNo.trim(),
+        gender: form.gender,
+        course: resolvedDomain,
+        domain: resolvedDomain,
+        startDate: form.startDate,
+        endDate: form.endDate,
+        duration: form.duration.trim(),
+        mode: form.mode,
+        attendancePct: 100,
+        amount: campaign?.amount,
+        stepStatus: 'Submitted (Step 4/4)',
+        notes: `QR Registration | ${qrId} | Dept: ${resolvedDepartment} | Reg No: ${form.registerNo} | Batch: ${form.academicBatch}`
+      });
+
+      if (apiRes && apiRes.success === false && apiRes.error) {
+        toast.error(apiRes.error);
+        setSubmitting(false);
+        return;
+      }
+
       await submitQrForm({
         qrId,
         fullName: name,
@@ -249,15 +279,15 @@ export default function QrRegistration() {
         mode: form.mode,
         startDate: form.startDate,
         endDate: form.endDate,
-        duration,
+        duration: form.duration.trim(),
         attendancePct: 100,
         amount: campaign?.amount,
-        studentId,
+        studentId: apiRes?.studentId || studentId,
         imported: false
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to save QR submission:', err);
-      toast.error('Could not save your application. Please check your connection and try again.');
+      toast.error(err?.message || 'Could not save your application. Please check your connection and try again.');
       setSubmitting(false);
       return;
     }
@@ -271,28 +301,6 @@ export default function QrRegistration() {
     });
     setSubmitting(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-
-    // Secondary sync into the registrations feed — intentionally not awaited so
-    // a slow/offline API can never block the student's confirmation screen.
-    submitRegistrationToDb({
-      regId,
-      studentId,
-      studentName: name,
-      email: form.email.trim().toLowerCase(),
-      phone: fullPhone,
-      college: form.collegeName.trim(),
-      degree: resolvedDegree,
-      gradYear: form.academicBatch.split(/[-–/]/).pop()?.trim() || '',
-      course: resolvedDomain,
-      domain: resolvedDomain,
-      startDate: form.startDate,
-      endDate: form.endDate,
-      duration,
-      mode: form.mode,
-      notes: `QR Registration | ${qrId} | Dept: ${resolvedDepartment} | Reg No: ${form.registerNo} | Batch: ${form.academicBatch}`
-    }).catch(() => {
-      /* registration feed sync is best-effort */
-    });
   };
 
   if (loadingCampaign) {
@@ -306,7 +314,7 @@ export default function QrRegistration() {
     );
   }
 
-  if (notFound || !campaign) {
+  if (notFound || !campaign || campaign.active === false) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center bg-[#0B1220] px-5 py-12">
         <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-2xl">
@@ -615,15 +623,7 @@ export default function QrRegistration() {
                     <input
                       type="date"
                       value={form.startDate}
-                      onChange={e => {
-                        const newStart = e.target.value;
-                        update({
-                          startDate: newStart,
-                          ...(form.endDate && newStart && form.endDate < newStart
-                            ? { endDate: calculateAutomaticEndDate(newStart, '30 Days') }
-                            : {})
-                        });
-                      }}
+                      onChange={e => update({ startDate: e.target.value })}
                       onClick={e => {
                         try {
                           e.currentTarget.showPicker?.();
@@ -660,19 +660,16 @@ export default function QrRegistration() {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <div className="flex items-center justify-between">
-                    <label className={labelClass}>Duration (auto-calculated from dates)</label>
-                    {duration && duration !== '0 Days' && (
-                      <span className="text-[10px] font-black uppercase tracking-wider text-blue-600">Calculated</span>
-                    )}
-                  </div>
+                  <label className={labelClass}>Duration *</label>
                   <div className="relative mt-1.5">
                     <input
-                      value={duration && duration !== '0 Days' ? duration : 'Select start and end dates'}
-                      readOnly
-                      className={`${inputClass} cursor-default bg-blue-50/50 pr-10 font-black text-blue-900 border-blue-200`}
+                      type="text"
+                      value={form.duration}
+                      onChange={e => update({ duration: e.target.value })}
+                      placeholder="e.g. 30 Days, 1 Month, 45 Days"
+                      className={`${inputClass} pr-10 font-semibold`}
                     />
-                    <Clock3 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-500" />
+                    <Clock3 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   </div>
                 </div>
                 <div>

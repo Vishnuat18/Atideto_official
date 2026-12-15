@@ -3,8 +3,13 @@
 // an offline localStorage mirror so the admin and public form keep working
 // when the network is briefly unavailable.
 
+import { getAuthHeaders, hasAuthToken } from './authToken';
+import { broadcastFinanceMutation } from './financeApi';
+
 const RTDB_BASE = ((import.meta.env?.VITE_FIREBASE_DATABASE_URL as string)
   || 'https://nitha-8f9f4-default-rtdb.firebaseio.com').replace(/\/+$/, '') + '/erp_live';
+
+const API_BASE = ((import.meta.env?.VITE_API_BASE_URL as string) || (import.meta.env?.VITE_API_URL as string) || '/api').replace(/\/+$/, '');
 
 const CAMPAIGNS_KEY = 'atideto_qr_campaigns';
 const SUBMISSIONS_PREFIX = 'atideto_qr_submissions_';
@@ -46,6 +51,9 @@ export interface QrSubmission {
   submittedAt: string;
   studentId?: string;
   imported?: boolean;
+  offerNo?: string;
+  offerLetterSent?: boolean;
+  offerLetterSentAt?: string;
 }
 
 const readJson = <T,>(key: string, fallback: T): T => {
@@ -327,13 +335,27 @@ function sortCampaigns(list: QrCampaign[]): QrCampaign[] {
 
 export async function fetchQrCampaigns(): Promise<QrCampaign[]> {
   const local = listLocalCampaigns();
-  const cloud = await cloudGet<Record<string, QrCampaign>>('/qrCampaigns');
-  const cloudList = asList<QrCampaign>(cloud);
-
   const merged = new Map<string, QrCampaign>();
   SEED_QR_CAMPAIGNS.forEach(c => merged.set(c.id, c));
   local.forEach(c => { if (c?.id) merged.set(c.id, c); });
-  cloudList.forEach(c => {
+
+  const sqlPromise = hasAuthToken()
+    ? fetch(`${API_BASE}/qr-campaigns`, { headers: getAuthHeaders() })
+        .then(res => (res.ok ? res.json() : null))
+        .catch(() => null)
+    : Promise.resolve(null);
+
+  const cloudCampaignsPromise = cloudGet<Record<string, QrCampaign>>('/qrCampaigns').catch(() => null);
+  const cloudSubmissionsPromise = cloudGet<Record<string, Record<string, QrSubmission>>>('/qrSubmissions').catch(() => null);
+
+  const [sqlData, cloudCampaignsRaw, cloudSubmissionsRaw] = await Promise.all([
+    sqlPromise,
+    cloudCampaignsPromise,
+    cloudSubmissionsPromise
+  ]);
+
+  // 1. Hydrate remote Firebase RTDB campaigns first
+  asList<QrCampaign>(cloudCampaignsRaw).forEach(c => {
     if (!c?.id) return;
     merged.set(c.id, {
       ...c,
@@ -341,6 +363,69 @@ export async function fetchQrCampaigns(): Promise<QrCampaign[]> {
       active: c.active !== false
     });
   });
+
+  // 2. Hydrate remote Firebase RTDB submissions and ensure orphan submission buckets have a campaign entry
+  if (cloudSubmissionsRaw && typeof cloudSubmissionsRaw === 'object') {
+    for (const [qId, rawBucket] of Object.entries(cloudSubmissionsRaw)) {
+      const subs = asList<QrSubmission>(rawBucket).map(s => ({ ...s, qrId: qId }));
+      if (subs.length === 0) continue;
+      const existingLocals = listLocalSubmissions(qId);
+      const subMap = new Map<string, QrSubmission>();
+      existingLocals.forEach(s => { if (s?.id) subMap.set(s.id, s); });
+      subs.forEach(s => { if (s?.id) subMap.set(s.id, { ...(subMap.get(s.id) || {}), ...s, qrId: qId }); });
+      writeLocalSubmissions(qId, sortSubmissions([...subMap.values()]));
+
+      const curCamp = merged.get(qId);
+      if (curCamp) {
+        merged.set(qId, {
+          ...curCamp,
+          submissionCount: Math.max(Number(curCamp.submissionCount) || 0, subMap.size)
+        });
+      } else {
+        const sample = subs[0];
+        merged.set(qId, {
+          id: qId,
+          collegeName: sample.collegeName || 'Imported QR Batch',
+          label: sample.academicBatch || '',
+          amount: sample.amount,
+          startDate: sample.startDate || '',
+          endDate: sample.endDate || '',
+          duration: sample.duration || '',
+          createdAt: sample.submittedAt || new Date().toISOString(),
+          submissionCount: subMap.size,
+          active: true
+        });
+      }
+    }
+  }
+
+  // 3. Merge authoritative local/SQL campaign configs on top while retaining all remote campaigns
+  if (sqlData?.success && Array.isArray(sqlData.campaigns)) {
+    sqlData.campaigns.forEach((c: QrCampaign) => {
+      if (!c?.id) return;
+      const prev = merged.get(c.id);
+      merged.set(c.id, {
+        ...(prev || {}),
+        ...c,
+        submissionCount: Math.max(Number(c.submissionCount) || 0, Number(prev?.submissionCount) || 0),
+        active: c.active !== false
+      });
+    });
+    if (Array.isArray(sqlData.submissions)) {
+      const byQr = new Map<string, QrSubmission[]>();
+      for (const s of sqlData.submissions) {
+        const bucket = byQr.get(s.qrId) || [];
+        bucket.push(s);
+        byQr.set(s.qrId, bucket);
+      }
+      byQr.forEach((subs, qId) => {
+        const curMap = new Map<string, QrSubmission>();
+        listLocalSubmissions(qId).forEach(s => { if (s?.id) curMap.set(s.id, s); });
+        subs.forEach(s => { if (s?.id) curMap.set(s.id, { ...(curMap.get(s.id) || {}), ...s }); });
+        writeLocalSubmissions(qId, sortSubmissions([...curMap.values()]));
+      });
+    }
+  }
 
   const cseCamp = merged.get(CSE_CAMPAIGN_ID);
   if (cseCamp) {
@@ -353,21 +438,94 @@ export async function fetchQrCampaigns(): Promise<QrCampaign[]> {
 }
 
 export async function getQrCampaign(qrId: string): Promise<QrCampaign | null> {
-  const local = listLocalCampaigns().find(c => c.id === qrId);
-  if (local) return local;
-  const seed = SEED_QR_CAMPAIGNS.find(c => c.id === qrId);
-  if (seed) return seed;
+  // Always check MySQL public campaign config FIRST so active/closed status and authoritative fee are fresh
+  try {
+    const res = await fetch(`${API_BASE}/qr-campaigns/${encodeURIComponent(qrId)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.success && data.campaign?.id) {
+        upsertLocalCampaign({ ...data.campaign, submissionCount: Number(data.campaign.submissionCount) || 0 });
+        return data.campaign;
+      }
+    }
+  } catch {
+    /* offline fallback below */
+  }
+
   const cloud = await cloudGet<QrCampaign>(`/qrCampaigns/${qrId}`);
   if (cloud?.id) {
     upsertLocalCampaign({ ...cloud, submissionCount: Number(cloud.submissionCount) || 0 });
     return cloud;
   }
+
+  const local = listLocalCampaigns().find(c => c.id === qrId);
+  if (local) return local;
+  const seed = SEED_QR_CAMPAIGNS.find(c => c.id === qrId);
+  if (seed) return seed;
   return null;
 }
 
 export async function saveQrCampaign(campaign: QrCampaign): Promise<boolean> {
   upsertLocalCampaign(campaign);
+  if (hasAuthToken()) {
+    try {
+      const res = await fetch(`${API_BASE}/qr-campaigns`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(campaign)
+      });
+      if (res.ok) {
+        await cloudPut(`/qrCampaigns/${campaign.id}`, campaign).catch(() => false);
+        return true;
+      }
+    } catch {
+      /* fallback to cloudPut */
+    }
+  }
   return cloudPut(`/qrCampaigns/${campaign.id}`, campaign);
+}
+
+export async function toggleQrCampaignStatusApi(qrId: string, active: boolean): Promise<boolean> {
+  const existing = listLocalCampaigns().find(c => c.id === qrId);
+  if (existing) upsertLocalCampaign({ ...existing, active });
+  if (hasAuthToken()) {
+    try {
+      const res = await fetch(`${API_BASE}/qr-campaigns/${encodeURIComponent(qrId)}/status`, {
+        method: 'PATCH',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ active })
+      });
+      if (res.ok) {
+        if (existing) await cloudPut(`/qrCampaigns/${qrId}`, { ...existing, active }).catch(() => false);
+        return true;
+      }
+    } catch {
+      /* fallback */
+    }
+  }
+  return existing ? cloudPut(`/qrCampaigns/${qrId}`, { ...existing, active }) : false;
+}
+
+export async function importQrCampaignSubmissionsApi(
+  qrId: string,
+  submissionIds?: string[]
+): Promise<{ success: boolean; importedCount?: number; preservedFinancialsCount?: number } | null> {
+  if (!hasAuthToken()) return null;
+  try {
+    const res = await fetch(`${API_BASE}/qr-campaigns/${encodeURIComponent(qrId)}/import`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(submissionIds ? { submissionIds } : {})
+    });
+    if (res.ok) {
+      const parsed = await res.json();
+      broadcastFinanceMutation('qr_imported');
+      return parsed;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
 }
 
 export async function createQrCampaign(input: {
@@ -497,6 +655,21 @@ export async function markQrSubmissionImported(
   const next: QrSubmission = { ...submission, studentId, imported: true };
   upsertLocalSubmission(next);
   await cloudPut(`/qrSubmissions/${submission.qrId}/${submission.id}`, next);
+}
+
+export async function markQrSubmissionOfferSent(
+  submission: QrSubmission,
+  offerNo: string
+): Promise<QrSubmission> {
+  const next: QrSubmission = {
+    ...submission,
+    offerNo: offerNo || submission.offerNo,
+    offerLetterSent: true,
+    offerLetterSentAt: new Date().toISOString()
+  };
+  upsertLocalSubmission(next);
+  await cloudPut(`/qrSubmissions/${submission.qrId}/${submission.id}`, next);
+  return next;
 }
 
 export async function deleteQrSubmission(submission: QrSubmission): Promise<void> {

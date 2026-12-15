@@ -1,0 +1,128 @@
+.pageSection {
+  padding-block: clamp(44px, 6vw, 84px) clamp(72px, 8vw, 128px);
+}
+
+.header {
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 28px;
+}
+
+.filterRow {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline: calc(var(--gutter) * -1);
+  padding: 0 var(--gutter) 8px;
+  margin-bottom: 12px;
+}
+
+.filterRow::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .filterRow {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    margin-inline: 0;
+    padding: 0;
+    margin-bottom: 16px;
+  }
+}
+
+.filterBtn {
+  flex-shrink: 0;
+  scroll-snap-align: start;
+  min-height: 44px;
+  padding: 8px 14px;
+  background: var(--bg-slate);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-frame);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-cut),
+    border-color var(--dur-micro) var(--ease-cut),
+    color var(--dur-micro) var(--ease-cut);
+}
+
+.filterBtn:hover {
+  border-color: var(--accent-bright);
+  color: var(--text-primary);
+}
+
+.filterBtnActive {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.statusText {
+  margin-bottom: 28px;
+  color: var(--text-muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 32px;
+}
+
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px 28px;
+  }
+}
+
+@media (min-width: 1180px) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 40px 28px;
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.thumbWrap {
+  position: relative;
+  width: 100%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-frame);
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+}
+
+.thumbPortrait {
+  aspect-ratio: 9 / 16;
+  max-height: 440px;
+}
+
+.thumbProduct {
+  aspect-ratio: 4 / 5;
+  max-height: 440px;
+}
+
+.thumbImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--dur-reveal) var(--ease-cut);
+}
+
+.card:hover .thumbImg {
+  transform: scale(1.03);
+}

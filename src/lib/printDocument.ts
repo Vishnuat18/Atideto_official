@@ -7,12 +7,85 @@
  */
 
 import { toast } from 'sonner';
-import { captureElementToCanvas, DEFAULT_EXPORT_SCALE } from './exportPdfDocument';
+import { captureElementToCanvas, DEFAULT_EXPORT_SCALE, resolveCanonicalSize } from './exportPdfDocument';
 
 export interface PrintDocumentOptions {
   orientation?: 'landscape' | 'portrait';
   title?: string;
   onComplete?: () => void;
+}
+
+/**
+ * Builds the standalone A4 print HTML shell used inside the isolated print iframe.
+ * Uses named ISO `A4 landscape` / `A4 portrait` @page sizing and fluid `100vw` × `100vh`
+ * framing so every document fills A4 edge-to-edge on one sheet and stays cleanly
+ * centered if a printer driver falls back to another paper size (such as Letter).
+ */
+export function buildOfficialPrintHtml(
+  imageUrl: string,
+  title: string,
+  isLandscape: boolean
+): string {
+  const safeTitle = title.replace(/[<>&"]/g, '');
+  const pageRule = isLandscape ? 'A4 landscape' : 'A4 portrait';
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>${safeTitle}</title>
+    <style>
+      @page {
+        size: ${pageRule};
+        margin: 0 !important;
+      }
+      *, *::before, *::after {
+        box-sizing: border-box !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        color-adjust: exact !important;
+        overflow: hidden !important;
+      }
+      .a4-print-sheet {
+        width: 100vw !important;
+        height: 100vh !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: hidden !important;
+        page-break-after: avoid !important;
+        page-break-inside: avoid !important;
+        break-after: avoid !important;
+        break-inside: avoid !important;
+      }
+      .print-doc-img {
+        width: 100vw !important;
+        height: 100vh !important;
+        max-width: 100vw !important;
+        max-height: 100vh !important;
+        object-fit: contain !important;
+        display: block !important;
+        margin: 0 !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="a4-print-sheet">
+      <img id="printDocumentImg" src="${imageUrl}" class="print-doc-img" alt="${safeTitle}" />
+    </div>
+  </body>
+</html>`;
 }
 
 export async function printOfficialDocument(
@@ -26,15 +99,14 @@ export async function printOfficialDocument(
   }
 
   const {
+    orientation,
     title = 'Official Document',
     onComplete
   } = options;
 
-  const printableType = sourceElement.getAttribute('data-printable') || 'certificate';
-  const isInternshipCert = printableType === 'certificate';
-  const isAttendance = printableType === 'attendance-certificate' || printableType === 'attendance';
-  const canonicalWidth = isInternshipCert ? 1414 : 850;
-  const canonicalHeight = isInternshipCert ? 1000 : (isAttendance ? 1202 : 1277);
+  const { canonicalWidth, canonicalHeight, isLandscape } = resolveCanonicalSize(sourceElement, {
+    orientation
+  });
 
   const toastId = toast.loading('Preparing official A4 print document...');
 
@@ -74,80 +146,7 @@ export async function printOfficialDocument(
     }
 
     doc.open();
-    doc.write(`
-      <!DOCTYPE html>
-      <html lang="en">
-        <head>
-          <meta charset="utf-8" />
-          <title>${title}</title>
-          <style>
-            @page {
-              size: ${isInternshipCert ? '297mm 210mm' : '210mm 297mm'};
-              margin: 0 !important;
-            }
-            *, *::before, *::after {
-              box-sizing: border-box !important;
-              margin: 0 !important;
-              padding: 0 !important;
-            }
-            html, body {
-              margin: 0 !important;
-              padding: 0 !important;
-              width: ${isInternshipCert ? '297mm' : '210mm'} !important;
-              height: ${isInternshipCert ? '210mm' : '297mm'} !important;
-              background: #ffffff !important;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-              color-adjust: exact !important;
-              overflow: hidden !important;
-            }
-            .a4-print-sheet {
-              width: ${isInternshipCert ? '297mm' : '210mm'} !important;
-              height: ${isInternshipCert ? '210mm' : '297mm'} !important;
-              max-width: ${isInternshipCert ? '297mm' : '210mm'} !important;
-              max-height: ${isInternshipCert ? '210mm' : '297mm'} !important;
-              display: block !important;
-              margin: 0 !important;
-              padding: 0 !important;
-              background: #ffffff !important;
-              overflow: hidden !important;
-              page-break-after: avoid !important;
-              page-break-inside: avoid !important;
-              break-after: avoid !important;
-              break-inside: avoid !important;
-            }
-            .cert-img-internship {
-              width: 297mm !important;
-              height: 210mm !important;
-              max-width: 297mm !important;
-              max-height: 210mm !important;
-              object-fit: fill !important;
-              display: block !important;
-              margin: 0 !important;
-            }
-            .cert-img-attendance, .cert-img-offer {
-              width: 210mm !important;
-              height: 297mm !important;
-              max-width: 210mm !important;
-              max-height: 297mm !important;
-              object-fit: fill !important;
-              display: block !important;
-              margin: 0 !important;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="a4-print-sheet">
-            <img 
-              id="printDocumentImg"
-              src="${imageUrl}" 
-              class="${isInternshipCert ? 'cert-img-internship' : isAttendance ? 'cert-img-attendance' : 'cert-img-offer'}"
-              alt="${title}"
-            />
-          </div>
-        </body>
-      </html>
-    `);
+    doc.write(buildOfficialPrintHtml(imageUrl, title, isLandscape));
     doc.close();
 
     const printImg = doc.getElementById('printDocumentImg') as HTMLImageElement;

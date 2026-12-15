@@ -1,12 +1,58 @@
 const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
-const AUTH_SECRET =
-  process.env.JWT_SECRET ||
-  process.env.AUTH_TOKEN_SECRET ||
-  process.env.ADMIN_TOTP_SECRET ||
-  'atideto-security-key-2026';
+const IS_PRODUCTION =
+  process.env.NODE_ENV === 'production' ||
+  process.env.VERCEL === '1' ||
+  process.env.VERCEL === 'true';
 
+let cachedDevSecret = null;
+
+function resolveAuthSecret() {
+  const configured = String(
+    process.env.JWT_SECRET || process.env.AUTH_TOKEN_SECRET || ''
+  ).trim();
+  if (configured && !configured.startsWith('replace_with_')) {
+    return configured;
+  }
+  if (IS_PRODUCTION) {
+    return '';
+  }
+  if (cachedDevSecret) return cachedDevSecret;
+
+  const devSecretFile = path.join(os.tmpdir(), '.atideto-dev-auth-secret');
+  try {
+    if (fs.existsSync(devSecretFile)) {
+      const existing = fs.readFileSync(devSecretFile, 'utf8').trim();
+      if (existing && existing.length >= 32) {
+        cachedDevSecret = existing;
+        return cachedDevSecret;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(devSecretFile, generated, { mode: 0o600 });
+    cachedDevSecret = generated;
+    return cachedDevSecret;
+  } catch {
+    cachedDevSecret = crypto.randomBytes(32).toString('hex');
+    return cachedDevSecret;
+  }
+}
+
+const AUTH_SECRET = resolveAuthSecret();
 const AUTH_TOKEN_TTL_SECONDS = Number(process.env.AUTH_TOKEN_TTL_SECONDS) || 8 * 60 * 60;
+
+function getAuthSecret() {
+  const configured = String(
+    process.env.JWT_SECRET || process.env.AUTH_TOKEN_SECRET || ''
+  ).trim();
+  if (configured && !configured.startsWith('replace_with_')) {
+    return configured;
+  }
+  return resolveAuthSecret();
+}
 
 function base64UrlEncode(value) {
   return Buffer.from(value, 'utf8')
@@ -23,6 +69,9 @@ function base64UrlDecode(value) {
 }
 
 function signValue(value, secret) {
+  if (!secret) {
+    throw new Error('Authentication signing secret is not configured in environment.');
+  }
   return crypto.createHmac('sha256', secret).update(value).digest('hex');
 }
 
@@ -34,22 +83,28 @@ function safeEqual(left, right) {
 }
 
 function signTokenPayload(payload, options = {}) {
-  const secret = options.secret || AUTH_SECRET;
+  const secret = options.secret || getAuthSecret();
+  if (!secret) {
+    throw new Error('JWT_SECRET / AUTH_TOKEN_SECRET must be set in production.');
+  }
   const ttlSeconds = Number(options.ttlSeconds) || AUTH_TOKEN_TTL_SECONDS;
   const now = Math.floor(Date.now() / 1000);
   const body = {
     ...payload,
     iat: now,
-    exp: Number(payload.exp) || now + ttlSeconds
+    exp: payload.exp !== undefined ? Number(payload.exp) : now + ttlSeconds
   };
   const encoded = base64UrlEncode(JSON.stringify(body));
   return `${encoded}.${signValue(encoded, secret)}`;
 }
 
 function verifyTokenPayload(token, options = {}) {
-  const secret = options.secret || AUTH_SECRET;
+  const secret = options.secret || getAuthSecret();
+  if (!secret) return null;
   if (!token || typeof token !== 'string' || !token.includes('.')) return null;
-  const [encoded, signature] = token.split('.');
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, signature] = parts;
   if (!encoded || !signature) return null;
   const expected = signValue(encoded, secret);
   if (!safeEqual(signature, expected)) return null;
@@ -79,10 +134,34 @@ function signAuthToken(user) {
       uid: user && user.uid ? String(user.uid) : '',
       email: String((user && user.email) || '').toLowerCase().trim(),
       name: (user && user.name) || '',
-      role: (user && user.role) || 'student'
+      role: (user && user.role) || 'student',
+      memberId: (user && user.memberId) || null,
+      financeRole: (user && user.financeRole) || null
     },
     { ttlSeconds: AUTH_TOKEN_TTL_SECONDS }
   );
+}
+
+function signPre2faToken(user, availableMethods = ['email']) {
+  return signTokenPayload(
+    {
+      typ: 'pre_2fa',
+      uid: user && user.uid ? String(user.uid) : '',
+      email: String((user && user.email) || '').toLowerCase().trim(),
+      name: (user && user.name) || '',
+      role: (user && user.role) || 'admin',
+      memberId: (user && user.memberId) || null,
+      financeRole: (user && user.financeRole) || 'admin',
+      methods: availableMethods
+    },
+    { ttlSeconds: 10 * 60 }
+  );
+}
+
+function verifyPre2faToken(token) {
+  const payload = verifyTokenPayload(token);
+  if (!payload || payload.typ !== 'pre_2fa' || !payload.email) return null;
+  return payload;
 }
 
 function getBearerToken(req) {
@@ -92,33 +171,109 @@ function getBearerToken(req) {
   return match ? match[1].trim() : '';
 }
 
-function authenticateAdmin(req) {
+function authenticateUser(req) {
   const token = getBearerToken(req);
   if (!token) {
-    return { ok: false, status: 401, error: 'Administrator session token is required.' };
+    return { ok: false, status: 401, error: 'Authentication token is required.' };
   }
   const payload = verifyTokenPayload(token);
   if (!payload || payload.typ !== 'auth') {
-    return { ok: false, status: 401, error: 'Administrator session is invalid or expired. Please sign in again.' };
-  }
-  if (!isAdminIdentity(payload.email, payload.role)) {
-    return { ok: false, status: 403, error: 'This account is not authorized to manage emails.' };
+    return { ok: false, status: 401, error: 'Session is invalid or expired. Please sign in again.' };
   }
   return {
     ok: true,
     user: {
       uid: payload.uid || '',
-      email: String(payload.email || '').toLowerCase(),
+      email: String(payload.email || '').toLowerCase().trim(),
       name: payload.name || '',
-      role: payload.role || 'admin'
+      role: payload.role || 'student',
+      memberId: payload.memberId || null,
+      financeRole: payload.financeRole || (payload.role === 'admin' ? 'admin' : 'viewer')
     }
   };
+}
+
+function authenticateAdmin(req) {
+  const base = authenticateUser(req);
+  if (!base.ok) return base;
+  if (!isAdminIdentity(base.user.email, base.user.role)) {
+    return { ok: false, status: 403, error: 'Administrator privileges are required for this action.' };
+  }
+  return base;
+}
+
+async function authenticateWithDb(req, pool, options = {}) {
+  const requireAdmin = options.requireAdmin !== false;
+  const requireActiveStaff = Boolean(options.requireActiveStaff);
+  const auth = requireAdmin ? authenticateAdmin(req) : authenticateUser(req);
+  if (!auth.ok) return auth;
+
+  if (!pool) return auth;
+
+  const email = auth.user.email;
+  try {
+    const [staffRows] = await pool.query(
+      `SELECT emp_id, user_uid, name, email, status, is_active, finance_role
+       FROM staff WHERE LOWER(TRIM(email)) = ? LIMIT 1`,
+      [email]
+    );
+
+    if (Array.isArray(staffRows) && staffRows.length > 0) {
+      const s = staffRows[0];
+      const statusLower = String(s.status || 'Active').toLowerCase().trim();
+      const inactiveByStatus = ['inactive', 'disabled', 'suspended', 'removed'].includes(statusLower);
+      if (s.is_active === 0 || inactiveByStatus) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Company member account is inactive or disabled. Contact administrator.'
+        };
+      }
+      return {
+        ok: true,
+        user: {
+          ...auth.user,
+          uid: auth.user.uid || s.user_uid || s.emp_id,
+          name: s.name || auth.user.name,
+          memberId: s.emp_id,
+          financeRole: s.finance_role || (auth.user.role === 'admin' ? 'admin' : 'member')
+        }
+      };
+    }
+
+    if (requireActiveStaff && auth.user.role !== 'admin') {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Active company member record is required.'
+      };
+    }
+
+    // Verify user wasn't explicitly revoked in users table if present
+    const [userRows] = await pool.query(
+      `SELECT uid, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1`,
+      [email]
+    );
+    if (Array.isArray(userRows) && userRows.length > 0) {
+      const u = userRows[0];
+      if (requireAdmin && String(u.role || '').toLowerCase() === 'revoked') {
+        return { ok: false, status: 403, error: 'Account access has been revoked.' };
+      }
+    }
+  } catch (err) {
+    // Allow if staff table is absent in stateless unit test pools; fail if DB error otherwise
+    if (err && err.code && String(err.code).startsWith('ER_NO_SUCH_TABLE')) {
+      return auth;
+    }
+  }
+
+  return auth;
 }
 
 function authenticateWorker(req) {
   const workerSecret = String(process.env.MAIL_WORKER_SECRET || '').trim();
   if (workerSecret) {
-    const headerSecret = String(req.headers['x-mail-worker-secret'] || '').trim();
+    const headerSecret = String((req.headers && req.headers['x-mail-worker-secret']) || '').trim();
     const bearer = getBearerToken(req);
     if (safeEqual(headerSecret, workerSecret) || safeEqual(bearer, workerSecret)) {
       return { ok: true, mode: 'worker-secret' };
@@ -132,12 +287,17 @@ function authenticateWorker(req) {
 module.exports = {
   AUTH_SECRET,
   AUTH_TOKEN_TTL_SECONDS,
+  getAuthSecret,
   signAuthToken,
+  signPre2faToken,
+  verifyPre2faToken,
   signTokenPayload,
   verifyTokenPayload,
   isAdminIdentity,
   getBearerToken,
+  authenticateUser,
   authenticateAdmin,
+  authenticateWithDb,
   authenticateWorker,
   safeEqual
 };

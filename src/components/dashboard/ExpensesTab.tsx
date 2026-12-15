@@ -15,12 +15,16 @@ import {
   Loader2,
   RefreshCw,
 } from 'lucide-react';
-import type { ExpenseRecord, ExpenseCategory } from '@/lib/financeTypes';
-import { formatCurrency } from '@/lib/financeCalculations';
+import type { ExpenseRecord, ExpenseCategory, FundingSource } from '@/lib/financeTypes';
+import { formatCurrency, formatIstDateForInput } from '@/lib/financeCalculations';
 import { EXPENSE_CATEGORIES, EXPENSE_STATUS_OPTIONS } from '@/lib/financeTypes';
 import { generateExpenseReport, downloadBlob } from '@/lib/financeReports';
-import { storage } from '@/lib/firebase';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import {
+  createExpenseApi,
+  updateExpenseApi,
+  reviewExpenseApi,
+  deleteExpenseApi,
+} from '@/lib/financeApi';
 import { toast } from 'sonner';
 
 interface ExpensesTabProps {
@@ -51,8 +55,9 @@ export function ExpensesTab({
     title: '',
     category: 'Cloud Hosting' as ExpenseCategory,
     description: '',
-    date: new Date().toISOString().split('T')[0],
+    date: formatIstDateForInput(),
     amount: '',
+    fundingSource: 'company_account' as FundingSource,
     vendor: '',
     method: 'UPI / Direct Bank',
     status: 'pending_review' as 'pending_review' | 'approved' | 'rejected',
@@ -99,8 +104,9 @@ export function ExpensesTab({
       title: '',
       category: 'Cloud Hosting',
       description: '',
-      date: new Date().toISOString().split('T')[0],
+      date: formatIstDateForInput(),
       amount: '',
+      fundingSource: 'company_account',
       vendor: '',
       method: 'UPI / Direct Bank',
       status: 'pending_review',
@@ -120,8 +126,9 @@ export function ExpensesTab({
       description: exp.description,
       date: exp.date,
       amount: exp.amount.toString(),
+      fundingSource: exp.fundingSource || 'company_account',
       vendor: exp.vendor || '',
-      method: exp.method,
+      method: exp.method || 'UPI / Direct Bank',
       status: exp.status,
       txnRef: exp.txnRef || '',
       notes: exp.notes || '',
@@ -145,34 +152,40 @@ export function ExpensesTab({
   };
 
   const uploadProof = async (file: File, expenseId: string): Promise<string> => {
+    const [{ storage }, { ref, uploadBytesResumable, getDownloadURL }] = await Promise.all([
+      import('@/lib/firebase'),
+      import('firebase/storage'),
+    ]);
     const timestamp = Date.now();
     const fileName = `${timestamp}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
-  
-  setUploading(true);
-  setUploadProgress(0);
-  
-  const uploadTask = uploadBytesResumable(storageRef, file);
-  
-  return new Promise<string>((resolve, reject) => {
-    uploadTask.on('state_changed', (snapshot) => {
-      const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-      setUploadProgress(progress);
-    }, (error) => {
-      setUploading(false);
-      reject(error);
-    }, async () => {
-      const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
-      setUploading(false);
-      resolve(downloadURL);
+    const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
+    setUploading(true);
+    setUploadProgress(0);
+    const uploadTask = uploadBytesResumable(storageRef, file);
+    return new Promise<string>((resolve, reject) => {
+      uploadTask.on(
+        'state_changed',
+        (snapshot) => {
+          const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+          setUploadProgress(progress);
+        },
+        (error) => {
+          setUploading(false);
+          reject(error);
+        },
+        async () => {
+          const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
+          setUploading(false);
+          resolve(downloadURL);
+        }
+      );
     });
-  });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const amount = parseFloat(formData.amount) || 0;
-    
+
     if (amount <= 0) {
       toast.error('Amount must be greater than zero');
       return;
@@ -185,15 +198,11 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
       toast.error('Description / business purpose is required');
       return;
     }
-    if (!editingExpense && !proofFile) {
-      toast.error('Proof attachment is required for new expenses');
-      return;
-    }
 
     let proofUrl = editingExpense?.proofUrl || '';
     let proofName = editingExpense?.proofName || '';
     let proofType = editingExpense?.proofType || '';
-    
+
     if (proofFile) {
       try {
         proofUrl = await uploadProof(proofFile, formData.id);
@@ -206,63 +215,151 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
       }
     }
 
-    const newExpense: ExpenseRecord = {
-      ...formData,
-      amount,
-      proofUrl,
-      proofName,
-      proofType,
-      submittedBy: currentUserEmail,
-      submittedAt: editingExpense?.submittedAt || Date.now(),
-      approvedBy: formData.status === 'approved' && !editingExpense?.approvedBy ? currentUserEmail : editingExpense?.approvedBy,
-      approvedAt: formData.status === 'approved' && !editingExpense?.approvedAt ? Date.now() : editingExpense?.approvedAt,
-      rejectionReason: formData.status === 'rejected' ? formData.notes : undefined,
-    } as ExpenseRecord;
-
-    if (editingExpense) {
-      setExpenseList(prev => prev.map(e => e.id === editingExpense.id ? newExpense : e));
-      toast.success(`Expense ${newExpense.id} updated`);
-    } else {
-      setExpenseList(prev => [newExpense, ...prev]);
-      toast.success(`Expense ${newExpense.id} submitted for review`);
+    try {
+      if (editingExpense) {
+        const res = await updateExpenseApi(editingExpense.id, {
+          title: formData.title.trim(),
+          category: formData.category,
+          description: formData.description.trim(),
+          date: formData.date,
+          amount,
+          fundingSource: formData.fundingSource,
+          vendor: formData.vendor,
+          method: formData.method,
+          txnRef: formData.txnRef,
+          notes: formData.notes,
+          proofUrl,
+          proofName,
+          proofType,
+          expectedVersion: editingExpense.version,
+        });
+        const saved: ExpenseRecord = {
+          ...(res.expense as any),
+          submittedBy: res.expense.spentByEmail || res.expense.recordedByEmail || currentUserEmail,
+          submittedAt: editingExpense.submittedAt || Date.now(),
+        };
+        setExpenseList(prev => prev.map(item => (item.id === editingExpense.id ? saved : item)));
+        toast.success(`Expense ${saved.id} saved to database`);
+      } else {
+        const res = await createExpenseApi({
+          title: formData.title.trim(),
+          category: formData.category,
+          description: formData.description.trim(),
+          date: formData.date,
+          amount,
+          fundingSource: formData.fundingSource,
+          vendor: formData.vendor,
+          method: formData.method,
+          txnRef: formData.txnRef,
+          notes: formData.notes,
+          proofUrl,
+          proofName,
+          proofType,
+          autoApprove: formData.status === 'approved',
+        });
+        const saved: ExpenseRecord = {
+          ...(res.expense as any),
+          submittedBy: res.expense.spentByEmail || res.expense.recordedByEmail || currentUserEmail,
+          submittedAt: Date.now(),
+        };
+        setExpenseList(prev => [saved, ...prev.filter(item => item.id !== saved.id)]);
+        toast.success(`Expense ${saved.id} persisted immediately!`);
+      }
+      setShowAddDrawer(false);
+      setEditingExpense(null);
+      setProofFile(null);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to persist expense to database. Changes were not saved.');
     }
-    
-    setShowAddDrawer(false);
-    setEditingExpense(null);
-    setProofFile(null);
   };
 
-  const handleApprove = (id: string) => {
-    setExpenseList(prev => prev.map(e => 
-      e.id === id ? { ...e, status: 'approved', approvedBy: currentUserEmail, approvedAt: Date.now() } : e
-    ));
-    toast.success('Expense approved');
+  const handleApprove = async (id: string) => {
+    const target = expenseList.find(e => e.id === id);
+    try {
+      const res = await reviewExpenseApi(id, {
+        status: 'approved',
+        expectedVersion: target?.version,
+      });
+      setExpenseList(prev =>
+        prev.map(e =>
+          e.id === id
+            ? {
+                ...(res.expense as any),
+                submittedBy: res.expense.spentByEmail || res.expense.recordedByEmail || e.submittedBy,
+                submittedAt: e.submittedAt,
+              }
+            : e
+        )
+      );
+      toast.success('Expense approved');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to approve expense');
+    }
   };
 
-  const handleReject = (id: string) => {
+  const handleReject = async (id: string) => {
     const reason = prompt('Enter rejection reason:');
     if (reason === null) return;
     if (!reason.trim()) {
       toast.error('Rejection reason is required');
       return;
     }
-    setExpenseList(prev => prev.map(e => 
-      e.id === id ? { ...e, status: 'rejected', rejectionReason: reason } : e
-    ));
-    toast.success('Expense rejected');
+    const target = expenseList.find(e => e.id === id);
+    try {
+      const res = await reviewExpenseApi(id, {
+        status: 'rejected',
+        rejectionReason: reason.trim(),
+        expectedVersion: target?.version,
+      });
+      setExpenseList(prev =>
+        prev.map(e =>
+          e.id === id
+            ? {
+                ...(res.expense as any),
+                submittedBy: res.expense.spentByEmail || res.expense.recordedByEmail || e.submittedBy,
+                submittedAt: e.submittedAt,
+              }
+            : e
+        )
+      );
+      toast.success('Expense rejected');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to reject expense');
+    }
   };
 
-  const handleResubmit = (id: string) => {
-    setExpenseList(prev => prev.map(e => 
-      e.id === id ? { ...e, status: 'pending_review', rejectionReason: undefined } : e
-    ));
-    toast.success('Expense resubmitted for review');
+  const handleResubmit = async (id: string) => {
+    const target = expenseList.find(e => e.id === id);
+    try {
+      const res = await reviewExpenseApi(id, {
+        status: 'pending_review',
+        expectedVersion: target?.version,
+      });
+      setExpenseList(prev =>
+        prev.map(e =>
+          e.id === id
+            ? {
+                ...(res.expense as any),
+                submittedBy: res.expense.spentByEmail || res.expense.recordedByEmail || e.submittedBy,
+                submittedAt: e.submittedAt,
+              }
+            : e
+        )
+      );
+      toast.success('Expense resubmitted for review');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to resubmit expense');
+    }
   };
 
-  const handleDelete = (id: string) => {
-    if (window.confirm('Delete this expense record?')) {
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('Delete this expense record?')) return;
+    try {
+      await deleteExpenseApi(id, 'Deleted from ERP Expenses tab');
       setExpenseList(prev => prev.filter(e => e.id !== id));
       toast.success('Expense deleted');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete expense');
     }
   };
 
@@ -294,20 +391,20 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
   };
 
   return (
-    <div className="space-y-6">
-      <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
+    <div className="space-y-5">
+      <div className="space-y-3 rounded-xl border border-neutral-200/80 bg-white p-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" size={14} />
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Search expenses..."
-              className="w-full pl-9 pr-7 py-2 text-xs rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] placeholder-slate-400 focus:outline-none focus:border-black shadow-2xs font-medium"
+              className="h-9 w-full rounded-lg border border-neutral-200 bg-white pl-9 pr-7 text-xs font-medium text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none"
             />
             {searchQuery && (
-              <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600 p-0.5">
+              <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-400 hover:text-neutral-700">
                 <X size={12} />
               </button>
             )}
@@ -316,7 +413,7 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
           <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-xs rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] font-semibold focus:outline-none focus:border-black shadow-2xs cursor-pointer"
+            className="h-9 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-800 focus:border-neutral-950 focus:outline-none cursor-pointer"
           >
             <option value="all">All Statuses</option>
             {EXPENSE_STATUS_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
@@ -325,7 +422,7 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
           <select
             value={categoryFilter}
             onChange={e => setCategoryFilter(e.target.value)}
-            className="px-3 py-2 text-xs rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] font-semibold focus:outline-none focus:border-black shadow-2xs cursor-pointer"
+            className="h-9 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-800 focus:border-neutral-950 focus:outline-none cursor-pointer"
           >
             <option value="all">All Categories</option>
             {EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
@@ -335,7 +432,7 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
             <button
               type="button"
               onClick={() => { setSearchQuery(''); setStatusFilter('all'); setCategoryFilter('all'); }}
-              className="px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl transition flex items-center gap-1 cursor-pointer"
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-neutral-200 px-3 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 cursor-pointer"
             >
               <RefreshCw size={12} />
               <span>Reset</span>
@@ -343,38 +440,38 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
           )}
         </div>
 
-        <div className="flex items-center justify-between text-[12.5px] text-[#64748B] pt-2 border-t border-[#F1F5F9]">
-          <span>Showing <b>{filteredExpenses.length}</b> of <b>{expenseList.length}</b> records</span>
+        <div className="flex items-center justify-between border-t border-neutral-100 pt-2.5 text-xs text-neutral-500 tabular-nums">
+          <span>Showing <strong className="font-medium text-neutral-900">{filteredExpenses.length}</strong> of {expenseList.length} records</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Approved Expenses</span>
-          <div className="text-2xl font-black text-emerald-700">{formatCurrency(expenseTotals.approved)}</div>
-          <p className="text-[12.5px] text-[#64748B]">{expenseTotals.approvedCount} records</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Approved Expenses</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-emerald-700">{formatCurrency(expenseTotals.approved)}</div>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">{expenseTotals.approvedCount} entries</p>
         </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Pending Review</span>
-          <div className="text-2xl font-black text-amber-700">{formatCurrency(expenseTotals.pending)}</div>
-          <p className="text-[12.5px] text-[#64748B]">{expenseTotals.pendingCount} records</p>
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Pending Review</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-amber-700">{formatCurrency(expenseTotals.pending)}</div>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">{expenseTotals.pendingCount} entries</p>
         </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Rejected</span>
-          <div className="text-2xl font-black text-red-700">{formatCurrency(expenseTotals.rejected)}</div>
-          <p className="text-[12.5px] text-[#64748B]">{expenseTotals.rejectedCount} records</p>
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Rejected</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-rose-700">{formatCurrency(expenseTotals.rejected)}</div>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">{expenseTotals.rejectedCount} entries</p>
         </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-1">
-          <span className="text-[11.5px] font-extrabold uppercase text-[#64748B] tracking-wider">Categories</span>
-          <div className="text-2xl font-black text-[#0F172A]">{Object.keys(expenseTotals.byCategory).length}</div>
+        <div className="rounded-xl border border-neutral-200/80 bg-white p-4">
+          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">Categories</span>
+          <div className="mt-1.5 font-heading text-2xl font-semibold tabular-nums text-neutral-950">{Object.keys(expenseTotals.byCategory).length}</div>
         </div>
       </div>
 
-      <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs overflow-hidden">
+      <div className="overflow-hidden rounded-xl border border-neutral-200/80 bg-white">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E2E8F0] text-[#64748B] font-bold text-[12.5px] uppercase tracking-wider">
+              <tr className="border-b border-neutral-200/80 bg-neutral-50/70 text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
                 <th className="py-3 px-4">Date</th>
                 <th className="py-3 px-4">ID</th>
                 <th className="py-3 px-4">Title</th>
@@ -604,7 +701,18 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[12.5px] font-extrabold uppercase text-[#64748B]">Funding Source</label>
+                  <select
+                    value={formData.fundingSource}
+                    onChange={e => setFormData({ ...formData, fundingSource: e.target.value as FundingSource })}
+                    className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#0066FF]"
+                  >
+                    <option value="company_account">Company Account</option>
+                    <option value="member_personal">Member Personal (Reimbursable)</option>
+                  </select>
+                </div>
                 <div className="space-y-1">
                   <label className="text-[12.5px] font-extrabold uppercase text-[#64748B]">Vendor / Payee</label>
                   <input
@@ -683,7 +791,7 @@ const storageRef = ref(storage, `finance/proofs/${expenseId}/${fileName}`);
                     <div className="flex flex-col items-center gap-2 text-center">
                       <FileText className="text-slate-400" size={32} />
                       <p className="text-sm text-slate-600">Click or drag to upload proof (PDF, JPG, PNG)</p>
-                      <p className="text-xs text-slate-400">Max 5MB • Required for new expenses</p>
+                      <p className="text-xs text-slate-400">Optional • Max 5MB</p>
                     </div>
                   )}
                 </div>

@@ -78,7 +78,7 @@ export const FullScreenCertificateModal: React.FC<FullScreenCertificateModalProp
   // Determine base dimensions according to document type
   const isLandscape = docType === 'certificate';
   const baseWidth = isLandscape ? 1414 : 850;
-  const baseHeight = docType === 'certificate' ? 1000 : docType === 'attendance' ? 1202 : 1277;
+  const baseHeight = isLandscape ? 1000 : 1202;
 
   // Auto-calculate scale to fit available viewport dimensions perfectly
   useEffect(() => {

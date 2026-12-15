@@ -15,7 +15,7 @@ import {
   LogOut 
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import atidetoLogo from '@/assets/atideto/logo.png';
+import atidetoLogo from '@/assets/atideto/email-logo.png';
 import atidetoWordmark from '@/assets/atideto/atideto.png';
 import { preloadRoute } from '@/utils/preload';
 import { toast } from 'sonner';
