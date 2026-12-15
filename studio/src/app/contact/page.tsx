@@ -6,7 +6,7 @@ import { isValidPartnershipId } from "@/data/partnerships";
 export const metadata: Metadata = {
   title: "Contact & Project Brief",
   description:
-    "Send a video editing brief directly to Atideto Technologies via our validated form, verified email atidetotechnologies@gmail.com, or +91 6379000598.",
+    "Send a video editing brief directly to Atideto Technologies via our validated form, verified email kiranpatil@atideto.in, or +91 8610641610.",
   alternates: {
     canonical: "/contact",
   },
