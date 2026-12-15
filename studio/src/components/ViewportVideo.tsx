@@ -7,6 +7,8 @@ interface ViewportVideoProps {
   src: string;
   poster: string;
   alt: string;
+  width?: number;
+  height?: number;
   className?: string;
   style?: CSSProperties;
   priorityPoster?: boolean;
@@ -16,6 +18,8 @@ export function ViewportVideo({
   src,
   poster,
   alt,
+  width,
+  height,
   className = "",
   style,
   priorityPoster = false,
@@ -78,6 +82,8 @@ export function ViewportVideo({
       <img
         src={poster}
         alt={alt}
+        width={width}
+        height={height}
         fetchPriority={priorityPoster ? "high" : "auto"}
         className={className}
         style={{

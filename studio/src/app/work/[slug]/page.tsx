@@ -4,7 +4,12 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { STUDIO_PROJECTS } from "@/data/projects";
 import { VideoPlayer } from "@/components/VideoPlayer";
-import { ATIDETO_BRAND } from "@/data/brand";
+import {
+  buildBreadcrumbJsonLd,
+  buildPageMetadata,
+  buildVideoObjectJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 export function generateStaticParams() {
   return STUDIO_PROJECTS.map((p) => ({ slug: p.slug }));
@@ -19,15 +24,16 @@ export async function generateMetadata({
   const project = STUDIO_PROJECTS.find((p) => p.slug === slug);
   if (!project) return { title: "Study Not Found" };
 
-  return {
+  return buildPageMetadata({
     title: project.title,
     description: `${project.subtitle} (${project.status} — ${project.categoryLabel})`,
-    openGraph: {
-      title: `${project.title} | ${ATIDETO_BRAND.name}`,
-      description: project.subtitle,
-      images: [{ url: project.poster }],
-    },
-  };
+    path: `/work/${project.slug}`,
+    image: project.poster,
+    imageWidth: project.slug === "cinema-brand-cut" ? 1600 : 1280,
+    imageHeight: project.slug === "cinema-brand-cut" ? 900 : 720,
+    imageAlt: project.posterAlt,
+    type: "article",
+  });
 }
 
 export default async function ProjectDetailPage({
@@ -42,26 +48,22 @@ export default async function ProjectDetailPage({
   const project = STUDIO_PROJECTS[index];
   const nextProject = STUDIO_PROJECTS[(index + 1) % STUDIO_PROJECTS.length];
 
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "VideoObject",
-    name: project.title,
-    description: project.subtitle,
-    thumbnailUrl: project.poster,
-    contentUrl: project.fullVideo,
-    uploadDate: "2026-12-13",
-    creator: {
-      "@type": "Organization",
-      name: ATIDETO_BRAND.name,
-      url: ATIDETO_BRAND.officialSite,
-    },
-  };
+  const videoJsonLd = buildVideoObjectJsonLd(project);
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Work", path: "/work" },
+    { name: project.title, path: `/work/${project.slug}` },
+  ]);
 
   return (
     <article className="container" style={{ paddingBlock: "clamp(36px, 5vw, 72px) clamp(72px, 9vw, 128px)" }}>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(videoJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
 
       <div style={{ marginBottom: "24px" }}>

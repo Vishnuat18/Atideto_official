@@ -1,15 +1,44 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ATIDETO_BRAND } from "@/data/brand";
+import {
+  buildBreadcrumbJsonLd,
+  buildPageMetadata,
+  buildWebPageJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 
-export const metadata: Metadata = {
+const PRIVACY_DESCRIPTION =
+  "How Atideto Technologies handles client enquiry briefs and reference URLs.";
+
+export const metadata: Metadata = buildPageMetadata({
   title: "Privacy Notice",
-  description: "How Atideto Technologies handles client enquiry briefs and reference URLs.",
-};
+  description: PRIVACY_DESCRIPTION,
+  path: "/privacy",
+});
 
 export default function PrivacyPage() {
+  const pageJsonLd = buildWebPageJsonLd({
+    type: "WebPage",
+    path: "/privacy",
+    name: "Privacy Notice",
+    description: PRIVACY_DESCRIPTION,
+  });
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Privacy Notice", path: "/privacy" },
+  ]);
+
   return (
     <section className="container" style={{ paddingBlock: "clamp(48px, 6vw, 88px) clamp(72px, 9vw, 128px)", maxWidth: "780px" }}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(pageJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
+      />
       <span className="type-mono" style={{ color: "var(--accent-bright)", display: "block", marginBottom: "8px" }}>
         PRIVACY &amp; ENQUIRY HANDLING
       </span>

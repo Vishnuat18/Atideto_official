@@ -1,0 +1,4686 @@
+{
+  "phase": "baseline",
+  "capturedAt": "2026-12-15T18:32:51.351Z",
+  "note": "Simulated with NEXT_PUBLIC_SITE_URL=https://studio.atideto.in for absolute URL inspection against local production build (next start). Performance metrics are headless Chromium lab measurements, not real-user CrUX field metrics.",
+  "specialEndpoints": {
+    "robots": {
+      "status": 200,
+      "body": "User-Agent: *\nAllow: /\n\nSitemap: http://localhost:3000/sitemap.xml\n"
+    },
+    "sitemap": {
+      "status": 200,
+      "bodyLength": 3921,
+      "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n<url>\n<loc>http://localhost:3000</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>1</priority>\n</url>\n<url>\n<loc>http://localhost:3000/work</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/workflow</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/partnership</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/about</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/contact</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/privacy</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>weekly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/work/cinema-brand-cut</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.75</priority>\n</url>\n<url>\n<loc>http://localhost:3000/work/editing-bay-pacing</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.75</priority>\n</url>\n<url>\n<loc>http://localhost:3000/work/multi-format-ads</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.75</priority>\n</url>\n<url>\n<loc>http://localhost:3000/work/product-optic-grade</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.75</priority>\n</url>\n<url>\n<loc>http://localhost:3000/work/podcast-studio-mix</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.75</priority>\n</url>\n<url>\n<loc>http://localhost:3000/work/prism-optical</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.75</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/reels-shorts</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/youtube-editing</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/product-ads</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/social-ads</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/brand-films</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/podcast-repurposing</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/motion-graphics</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/ai-assisted-video</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n<url>\n<loc>http://localhost:3000/services/short-film-editing</loc>\n<lastmod>2026-12-15T00:00:00.000Z</lastmod>\n<changefreq>monthly</changefreq>\n<priority>0.8</priority>\n</url>\n</urlset>\n"
+    },
+    "redirects": {
+      "/editors": {
+        "status": 308,
+        "location": "/about"
+      },
+      "/editors/assembly-and-pacing": {
+        "status": 308,
+        "location": "/work"
+      }
+    },
+    "notFoundStatus": 404,
+    "mediaHeaders": {
+      "mp4": {
+        "status": 200,
+        "contentType": "video/mp4",
+        "cacheControl": "public, max-age=0"
+      },
+      "vtt": {
+        "status": 200,
+        "contentType": "text/vtt; charset=UTF-8",
+        "cacheControl": "public, max-age=0"
+      },
+      "webp": {
+        "status": 200,
+        "contentType": "image/webp",
+        "cacheControl": "public, max-age=0"
+      }
+    }
+  },
+  "consoleErrors": [],
+  "routeCount": 23,
+  "routes": {
+    "/": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 39029
+      },
+      "lang": "en",
+      "title": "Atideto Technologies — Video Editing & Post-Production",
+      "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production by Atideto Technologies in Tamil Nadu, India.",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Cut for motion."
+      ],
+      "visibleMainText": "ATIDETO POST-PRODUCTION Cut for motion. Editing for Reels & Shorts Play reel View work 00:00:00:00 Cinema Optics 00:00:05:00 Color Bay 00:00:10:00 Cut Console 01 · SERVICES Editing services. All 9 services 01 Reels & Short-Form Editing 9:16 Vertical 02 YouTube & Long-Form Editing Long-Form 03 Product & E-commerce Videos Product 04 Social Media Advertisements Paid Social 05 Corporate Video Editing Corporate 06 Podcast & Content Repurposing Audio + Clips 07 Motion Graphics & Visual Effects Motion & VFX 08 AI-Powered Video Production AI-Assisted 09 Short Film Editing Narrative 01 · 9:16 VERTICAL Short-form edits shaped around clear hooks, pacing and mobile storytelling. Explore service Watch study 02 · MOTION & DEPTH 2-PLATE STATIC 02 · MOTION & DEPTH Layered optical motion. Alpha-isolated plates and scroll depth built for clean transitions. Tools & Workflow Prism study 03 · CONTACT Start a project. Send a brief or footage link. Studio in Salem, Tamil Nadu, India. kiranpatil@atideto.in +91 8610641610 Official Portal: atideto.in/client-connect Leave blank Name * Business Email * Editing Service (optional) Not sure yet / Multiple Reels & Short-Form Editing YouTube & Long-Form Editing Product & E-commerce Videos Social Media Advertisements Corporate Video Editing Podcast & Content Repurposing Motion Graphics & Visual Effects AI-Powered Video Production Short Film Editing Working Arrangement (optional) Not sure yet / Let's discuss Project-based editing Ongoing editing partnership Campaign & bulk editing White-label post-production Company / Channel Reference / Footage URL Project Brief * Send Project Brief Handled under our Privacy Notice.",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Cut for motion."
+        },
+        {
+          "tag": "h2",
+          "text": "Editing services."
+        },
+        {
+          "tag": "h2",
+          "text": "Layered optical motion."
+        },
+        {
+          "tag": "h2",
+          "text": "Start a project."
+        }
+      ],
+      "paragraphs": [
+        "Short-form edits shaped around clear hooks, pacing and mobile storytelling.",
+        "Short-form edits shaped around clear hooks, pacing and mobile storytelling.",
+        "Alpha-isolated plates and scroll depth built for clean transitions.",
+        "Send a brief or footage link. Studio in Salem, Tamil Nadu, India."
+      ],
+      "buttons": [
+        "Play reel",
+        "00:00:00:00 Cinema Optics",
+        "00:00:05:00 Color Bay",
+        "00:00:10:00 Cut Console",
+        "01 Reels & Short-Form Editing 9:16 Vertical",
+        "02 YouTube & Long-Form Editing Long-Form",
+        "03 Product & E-commerce Videos Product",
+        "04 Social Media Advertisements Paid Social",
+        "05 Corporate Video Editing Corporate",
+        "06 Podcast & Content Repurposing Audio + Clips",
+        "07 Motion Graphics & Visual Effects Motion & VFX",
+        "08 AI-Powered Video Production AI-Assisted",
+        "09 Short Film Editing Narrative",
+        "Send Project Brief"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 4,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-hero-mobile.webp",
+          "alt": "Atideto post-production — Cinema Optics",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 900,
+          "naturalHeight": 1125,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-hero-desktop.webp",
+          "alt": "Atideto Screening Room — Cinema Optics",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 1600,
+          "naturalHeight": 900,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-hero-desktop.webp",
+          "alt": "Cinema Optics (00:00:00:00)",
+          "widthAttr": "480",
+          "heightAttr": "270",
+          "naturalWidth": 1600,
+          "naturalHeight": 900,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-beat-02-scopes.webp",
+          "alt": "Color Bay (00:00:05:00)",
+          "widthAttr": "480",
+          "heightAttr": "270",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-switcher-169.webp",
+          "alt": "Cut Console (00:00:10:00)",
+          "widthAttr": "480",
+          "heightAttr": "270",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/service-reels-169.webp",
+          "alt": "Vertical smartphone mounted on a matte-black studio rig with cobalt rim light",
+          "widthAttr": "720",
+          "heightAttr": "450",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/service-reels-169.webp",
+          "alt": "Vertical smartphone mounted on a matte-black studio rig with cobalt rim light",
+          "widthAttr": "760",
+          "heightAttr": "475",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/vanguard-bg.webp",
+          "alt": "Dark soundstage wall illuminated by diagonal cobalt projection beam",
+          "widthAttr": "1440",
+          "heightAttr": "810",
+          "naturalWidth": 1440,
+          "naturalHeight": 810,
+          "complete": true
+        },
+        {
+          "src": "/media/vanguard-fg.webp",
+          "alt": "Separated anodized cinema lens ring and refractive cobalt glass prism",
+          "widthAttr": "1440",
+          "heightAttr": "810",
+          "naturalWidth": 1440,
+          "naturalHeight": 810,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [
+        {
+          "src": "/media/videos/hero-ambient-loop.mp4",
+          "poster": null,
+          "preload": "metadata",
+          "ariaHidden": "true",
+          "tracks": []
+        },
+        {
+          "src": "/media/videos/hero-ambient-loop.mp4",
+          "poster": null,
+          "preload": "metadata",
+          "ariaHidden": "true",
+          "tracks": []
+        }
+      ],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/services/reels-shorts",
+        "/work",
+        "/work/multi-format-ads",
+        "/work/prism-optical",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 6,
+        "domContentLoadedMs": 1285,
+        "loadMs": 1304,
+        "fcpMs": 1244,
+        "lcpMs": 1244,
+        "cls": 0.0013,
+        "resourceCount": 47,
+        "transferKB": 751
+      },
+      "horizontalOverflow": false
+    },
+    "/work": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": false,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 15421
+      },
+      "lang": "en",
+      "title": "Selected Work & Studio Studies | Atideto Technologies",
+      "description": "Browse 16:9 commercials, 9:16 Reels/Shorts, 4:5 product ads, multi-cam podcast cuts, and motion studies by Atideto Technologies.",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Studio studies."
+      ],
+      "visibleMainText": "WORK Studio studies. Service-aligned editing samples across video, audio, and motion. All Studies (6) Reels & Short-Form Editing YouTube & Long-Form Editing Product & E-commerce Videos Social Media Advertisements Corporate Video Editing Podcast & Content Repurposing Motion Graphics & Visual Effects AI-Powered Video Production Short Film Editing SHOWING 6 STUDIES Cinema Brand Cut 00:00:00:00 Brand Films Controlled pacing and Rec.709 grading for brand launches. Long-Form Edit & Grade 00:00:05:00 YouTube & AI Post Timeline rhythm, RGB scope balancing, and clean retention flow. Reels & Social Cutdowns 00:00:10:00 Reels & Social Ads Fast hook pacing adapted for Reels, Shorts, and paid feeds. Product Optic Ad 00:00:15:00 Product & E-Commerce Crisp specular detail and clean commercial focus. Podcast & Clip Mix 00:00:20:00 Podcast & Repurposing Multi-cam speaker switching, vocal polish, and clip exports. Optical Depth & VFX 00:00:25:00 Motion & VFX Alpha matting, parallax plates, and clean title motion.",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Studio studies."
+        },
+        {
+          "tag": "h2",
+          "text": "Cinema Brand Cut"
+        },
+        {
+          "tag": "h2",
+          "text": "Long-Form Edit & Grade"
+        },
+        {
+          "tag": "h2",
+          "text": "Reels & Social Cutdowns"
+        },
+        {
+          "tag": "h2",
+          "text": "Product Optic Ad"
+        },
+        {
+          "tag": "h2",
+          "text": "Podcast & Clip Mix"
+        },
+        {
+          "tag": "h2",
+          "text": "Optical Depth & VFX"
+        }
+      ],
+      "paragraphs": [
+        "Service-aligned editing samples across video, audio, and motion.",
+        "SHOWING 6 STUDIES",
+        "Controlled pacing and Rec.709 grading for brand launches.",
+        "Timeline rhythm, RGB scope balancing, and clean retention flow.",
+        "Fast hook pacing adapted for Reels, Shorts, and paid feeds.",
+        "Crisp specular detail and clean commercial focus.",
+        "Multi-cam speaker switching, vocal polish, and clip exports.",
+        "Alpha matting, parallax plates, and clean title motion."
+      ],
+      "buttons": [
+        "All Studies (6)",
+        "Reels & Short-Form Editing",
+        "YouTube & Long-Form Editing",
+        "Product & E-commerce Videos",
+        "Social Media Advertisements",
+        "Corporate Video Editing",
+        "Podcast & Content Repurposing",
+        "Motion Graphics & Visual Effects",
+        "AI-Powered Video Production",
+        "Short Film Editing"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 1,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-hero-desktop.webp",
+          "alt": "Matte-black anamorphic cinema prime lens in a dark grading bay",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 1600,
+          "naturalHeight": 900,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-beat-02-scopes.webp",
+          "alt": "Video editor working at a dark color grading workstation showing RGB scopes and timeline",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-switcher-169.webp",
+          "alt": "Broadcast video switcher console with lit multi-source editing buttons",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/lens-optic-169.webp",
+          "alt": "Black studio zoom lens isolated against a clean dark background",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/podcast-studio-169.webp",
+          "alt": "Walnut acoustic podcast studio with twin broadcast microphones and cobalt light strip",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/vanguard-composite.webp",
+          "alt": "Anodized cinema lens ring and refractive cobalt prism against dark studio beam",
+          "widthAttr": null,
+          "heightAttr": null,
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/cinema-brand-cut",
+        "/work/editing-bay-pacing",
+        "/work/multi-format-ads",
+        "/work/podcast-studio-mix",
+        "/work/prism-optical",
+        "/work/product-optic-grade",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 5,
+        "domContentLoadedMs": 39,
+        "loadMs": 39,
+        "fcpMs": 40,
+        "lcpMs": 96,
+        "cls": 1.0249,
+        "resourceCount": 52,
+        "transferKB": 159
+      },
+      "horizontalOverflow": false
+    },
+    "/work/cinema-brand-cut": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": true,
+        "rawHtmlBytes": 30011
+      },
+      "lang": "en",
+      "title": "Cinema Brand Cut | Atideto Technologies",
+      "description": "Controlled pacing and Rec.709 grading for brand launches. (Concept / Studio Study — Brand Films)",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Cinema Brand Cut | Atideto Technologies",
+        "description": "Controlled pacing and Rec.709 grading for brand launches.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/editor-hero-desktop.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "VideoObject",
+          "name": "Cinema Brand Cut",
+          "description": "Controlled pacing and Rec.709 grading for brand launches.",
+          "thumbnailUrl": "/media/editor-hero-desktop.webp",
+          "contentUrl": "/media/videos/cinema-brand-master.mp4",
+          "uploadDate": "2026-12-13",
+          "creator": {
+            "@type": "Organization",
+            "name": "Atideto Technologies",
+            "url": "https://www.atideto.in/"
+          }
+        }
+      ],
+      "h1Count": 1,
+      "h1Text": [
+        "Cinema Brand Cut"
+      ],
+      "visibleMainText": "Back to all studies Concept / Studio Study Brand Films · 16:9 · 00:06 Cinema Brand Cut Controlled pacing and Rec.709 grading for brand launches. Play cut 00:00 / 00:06 01 · OBJECTIVE Set a crisp cinematic pace with clean contrast. 02 · EDITORIAL CHALLENGE Keep dark shadows rich without crushing lens texture. 03 · EDITING DECISION Balanced log contrast curves with deliberate slow cuts. DELIVERABLES 16:9 Master 30s & 15s Cutdowns TECHNIQUES DEMONSTRATED Rec.709 Grade J/L Dialogue Flow TOOLS USED Adobe Premiere Pro DaVinci Resolve Atideto Studio Study Commission a similar edit Next study: Long-Form Edit & Grade",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Cinema Brand Cut"
+        },
+        {
+          "tag": "h2",
+          "text": "DELIVERABLES"
+        },
+        {
+          "tag": "h2",
+          "text": "TECHNIQUES DEMONSTRATED"
+        },
+        {
+          "tag": "h2",
+          "text": "TOOLS USED"
+        }
+      ],
+      "paragraphs": [
+        "Controlled pacing and Rec.709 grading for brand launches.",
+        "Set a crisp cinematic pace with clean contrast.",
+        "Keep dark shadows rich without crushing lens texture.",
+        "Balanced log contrast curves with deliberate slow cuts.",
+        "Atideto Studio Study"
+      ],
+      "buttons": [
+        "Play cut",
+        "Play video",
+        "Unmute audio",
+        "Disable captions",
+        "Toggle fullscreen playback"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 0,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [
+        {
+          "src": "/media/videos/cinema-brand-master.mp4",
+          "poster": "/media/editor-hero-desktop.webp",
+          "preload": "metadata",
+          "ariaHidden": null,
+          "tracks": [
+            {
+              "kind": "captions",
+              "src": "/media/captions/cinema-brand.vtt",
+              "srcLang": "en"
+            }
+          ]
+        }
+      ],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/editing-bay-pacing",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 5,
+        "domContentLoadedMs": 34,
+        "loadMs": 51,
+        "fcpMs": 56,
+        "lcpMs": 56,
+        "cls": 0,
+        "resourceCount": 44,
+        "transferKB": 16
+      },
+      "horizontalOverflow": false
+    },
+    "/work/editing-bay-pacing": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": true,
+        "rawHtmlBytes": 30188
+      },
+      "lang": "en",
+      "title": "Long-Form Edit & Grade | Atideto Technologies",
+      "description": "Timeline rhythm, RGB scope balancing, and clean retention flow. (Concept / Studio Study — YouTube & AI Post)",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Long-Form Edit & Grade | Atideto Technologies",
+        "description": "Timeline rhythm, RGB scope balancing, and clean retention flow.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/editor-beat-02-scopes.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "VideoObject",
+          "name": "Long-Form Edit & Grade",
+          "description": "Timeline rhythm, RGB scope balancing, and clean retention flow.",
+          "thumbnailUrl": "/media/editor-beat-02-scopes.webp",
+          "contentUrl": "/media/videos/editing-bay-master.mp4",
+          "uploadDate": "2026-12-13",
+          "creator": {
+            "@type": "Organization",
+            "name": "Atideto Technologies",
+            "url": "https://www.atideto.in/"
+          }
+        }
+      ],
+      "h1Count": 1,
+      "h1Text": [
+        "Long-Form Edit & Grade"
+      ],
+      "visibleMainText": "Back to all studies Concept / Studio Study YouTube & AI Post · 16:9 · 00:06 Long-Form Edit & Grade Timeline rhythm, RGB scope balancing, and clean retention flow. Play cut 00:00 / 00:06 01 · OBJECTIVE Hold viewer watch-time across longer episodes. 02 · EDITORIAL CHALLENGE Trim dead air while keeping natural delivery. 03 · EDITING DECISION Paired tighter timeline cuts with scope-balanced color. DELIVERABLES 16:9 4K/1080p Chapter Markers TECHNIQUES DEMONSTRATED Story Pacing RGB Scope Match TOOLS USED Adobe Premiere Pro DaVinci Resolve Atideto Studio Study Commission a similar edit Next study: Reels & Social Cutdowns",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Long-Form Edit & Grade"
+        },
+        {
+          "tag": "h2",
+          "text": "DELIVERABLES"
+        },
+        {
+          "tag": "h2",
+          "text": "TECHNIQUES DEMONSTRATED"
+        },
+        {
+          "tag": "h2",
+          "text": "TOOLS USED"
+        }
+      ],
+      "paragraphs": [
+        "Timeline rhythm, RGB scope balancing, and clean retention flow.",
+        "Hold viewer watch-time across longer episodes.",
+        "Trim dead air while keeping natural delivery.",
+        "Paired tighter timeline cuts with scope-balanced color.",
+        "Atideto Studio Study"
+      ],
+      "buttons": [
+        "Play cut",
+        "Play video",
+        "Unmute audio",
+        "Disable captions",
+        "Toggle fullscreen playback"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 0,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [
+        {
+          "src": "/media/videos/editing-bay-master.mp4",
+          "poster": "/media/editor-beat-02-scopes.webp",
+          "preload": "metadata",
+          "ariaHidden": null,
+          "tracks": [
+            {
+              "kind": "captions",
+              "src": "/media/captions/editing-bay.vtt",
+              "srcLang": "en"
+            }
+          ]
+        }
+      ],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/multi-format-ads",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 4,
+        "domContentLoadedMs": 25,
+        "loadMs": 37,
+        "fcpMs": 40,
+        "lcpMs": 40,
+        "cls": 0,
+        "resourceCount": 44,
+        "transferKB": 16
+      },
+      "horizontalOverflow": false
+    },
+    "/work/multi-format-ads": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": true,
+        "rawHtmlBytes": 30250
+      },
+      "lang": "en",
+      "title": "Reels & Social Cutdowns | Atideto Technologies",
+      "description": "Fast hook pacing adapted for Reels, Shorts, and paid feeds. (Concept / Studio Study — Reels & Social Ads)",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Reels & Social Cutdowns | Atideto Technologies",
+        "description": "Fast hook pacing adapted for Reels, Shorts, and paid feeds.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/editor-switcher-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "VideoObject",
+          "name": "Reels & Social Cutdowns",
+          "description": "Fast hook pacing adapted for Reels, Shorts, and paid feeds.",
+          "thumbnailUrl": "/media/editor-switcher-169.webp",
+          "contentUrl": "/media/videos/multi-format-master.mp4",
+          "uploadDate": "2026-12-13",
+          "creator": {
+            "@type": "Organization",
+            "name": "Atideto Technologies",
+            "url": "https://www.atideto.in/"
+          }
+        }
+      ],
+      "h1Count": 1,
+      "h1Text": [
+        "Reels & Social Cutdowns"
+      ],
+      "visibleMainText": "Back to all studies Concept / Studio Study Reels & Social Ads · 16:9 · 00:06 Reels & Social Cutdowns Fast hook pacing adapted for Reels, Shorts, and paid feeds. Play cut 00:00 / 00:06 01 · OBJECTIVE Build rapid opening hooks for sound-off scrolling. 02 · EDITORIAL CHALLENGE Keep captions legible across multiple ad ratios. 03 · EDITING DECISION Cut tight A/B hook variants for 9:16, 4:5, and 16:9. DELIVERABLES 9:16 / 4:5 / 16:9 Cuts SRT & Burned Captions TECHNIQUES DEMONSTRATED 2-Second Hooks Safe-Zone Captions TOOLS USED Adobe Premiere Pro Adobe After Effects Atideto Studio Study Commission a similar edit Next study: Product Optic Ad",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Reels & Social Cutdowns"
+        },
+        {
+          "tag": "h2",
+          "text": "DELIVERABLES"
+        },
+        {
+          "tag": "h2",
+          "text": "TECHNIQUES DEMONSTRATED"
+        },
+        {
+          "tag": "h2",
+          "text": "TOOLS USED"
+        }
+      ],
+      "paragraphs": [
+        "Fast hook pacing adapted for Reels, Shorts, and paid feeds.",
+        "Build rapid opening hooks for sound-off scrolling.",
+        "Keep captions legible across multiple ad ratios.",
+        "Cut tight A/B hook variants for 9:16, 4:5, and 16:9.",
+        "Atideto Studio Study"
+      ],
+      "buttons": [
+        "Play cut",
+        "Play video",
+        "Unmute audio",
+        "Disable captions",
+        "Toggle fullscreen playback"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 0,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [
+        {
+          "src": "/media/videos/multi-format-master.mp4",
+          "poster": "/media/editor-switcher-169.webp",
+          "preload": "metadata",
+          "ariaHidden": null,
+          "tracks": [
+            {
+              "kind": "captions",
+              "src": "/media/captions/multi-format.vtt",
+              "srcLang": "en"
+            }
+          ]
+        }
+      ],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/product-optic-grade",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 5,
+        "domContentLoadedMs": 35,
+        "loadMs": 45,
+        "fcpMs": 56,
+        "lcpMs": 56,
+        "cls": 0,
+        "resourceCount": 44,
+        "transferKB": 16
+      },
+      "horizontalOverflow": false
+    },
+    "/work/product-optic-grade": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": true,
+        "rawHtmlBytes": 29954
+      },
+      "lang": "en",
+      "title": "Product Optic Ad | Atideto Technologies",
+      "description": "Crisp specular detail and clean commercial focus. (Concept / Studio Study — Product & E-Commerce)",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Product Optic Ad | Atideto Technologies",
+        "description": "Crisp specular detail and clean commercial focus.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/lens-optic-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "VideoObject",
+          "name": "Product Optic Ad",
+          "description": "Crisp specular detail and clean commercial focus.",
+          "thumbnailUrl": "/media/lens-optic-169.webp",
+          "contentUrl": "/media/videos/product-optic-master.mp4",
+          "uploadDate": "2026-12-13",
+          "creator": {
+            "@type": "Organization",
+            "name": "Atideto Technologies",
+            "url": "https://www.atideto.in/"
+          }
+        }
+      ],
+      "h1Count": 1,
+      "h1Text": [
+        "Product Optic Ad"
+      ],
+      "visibleMainText": "Back to all studies Concept / Studio Study Product & E-Commerce · 16:9 · 00:06 Product Optic Ad Crisp specular detail and clean commercial focus. Play cut 00:00 / 00:06 01 · OBJECTIVE Highlight surface detail for product launches. 02 · EDITORIAL CHALLENGE Avoid clipped glass reflections on dark backdrops. 03 · EDITING DECISION Controlled micro-contrast curves and smooth zooms. DELIVERABLES 4:5 & 1:1 Paid Cuts Product Loop TECHNIQUES DEMONSTRATED Specular Control Clean Framing TOOLS USED DaVinci Resolve Adobe Photoshop Atideto Studio Study Commission a similar edit Next study: Podcast & Clip Mix",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Product Optic Ad"
+        },
+        {
+          "tag": "h2",
+          "text": "DELIVERABLES"
+        },
+        {
+          "tag": "h2",
+          "text": "TECHNIQUES DEMONSTRATED"
+        },
+        {
+          "tag": "h2",
+          "text": "TOOLS USED"
+        }
+      ],
+      "paragraphs": [
+        "Crisp specular detail and clean commercial focus.",
+        "Highlight surface detail for product launches.",
+        "Avoid clipped glass reflections on dark backdrops.",
+        "Controlled micro-contrast curves and smooth zooms.",
+        "Atideto Studio Study"
+      ],
+      "buttons": [
+        "Play cut",
+        "Play video",
+        "Unmute audio",
+        "Disable captions",
+        "Toggle fullscreen playback"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 0,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [
+        {
+          "src": "/media/videos/product-optic-master.mp4",
+          "poster": "/media/lens-optic-169.webp",
+          "preload": "metadata",
+          "ariaHidden": null,
+          "tracks": [
+            {
+              "kind": "captions",
+              "src": "/media/captions/product-optic.vtt",
+              "srcLang": "en"
+            }
+          ]
+        }
+      ],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/podcast-studio-mix",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 3,
+        "domContentLoadedMs": 31,
+        "loadMs": 43,
+        "fcpMs": 48,
+        "lcpMs": 48,
+        "cls": 0,
+        "resourceCount": 44,
+        "transferKB": 16
+      },
+      "horizontalOverflow": false
+    },
+    "/work/podcast-studio-mix": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": true,
+        "rawHtmlBytes": 30248
+      },
+      "lang": "en",
+      "title": "Podcast & Clip Mix | Atideto Technologies",
+      "description": "Multi-cam speaker switching, vocal polish, and clip exports. (Concept / Studio Study — Podcast & Repurposing)",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Podcast & Clip Mix | Atideto Technologies",
+        "description": "Multi-cam speaker switching, vocal polish, and clip exports.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/podcast-studio-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "VideoObject",
+          "name": "Podcast & Clip Mix",
+          "description": "Multi-cam speaker switching, vocal polish, and clip exports.",
+          "thumbnailUrl": "/media/podcast-studio-169.webp",
+          "contentUrl": "/media/videos/podcast-studio-master.mp4",
+          "uploadDate": "2026-12-13",
+          "creator": {
+            "@type": "Organization",
+            "name": "Atideto Technologies",
+            "url": "https://www.atideto.in/"
+          }
+        }
+      ],
+      "h1Count": 1,
+      "h1Text": [
+        "Podcast & Clip Mix"
+      ],
+      "visibleMainText": "Back to all studies Concept / Studio Study Podcast & Repurposing · 16:9 · 00:06 Podcast & Clip Mix Multi-cam speaker switching, vocal polish, and clip exports. Play cut 00:00 / 00:06 01 · OBJECTIVE Turn full episodes into polished weekly clips. 02 · EDITORIAL CHALLENGE Clean room noise while keeping natural dialogue. 03 · EDITING DECISION Applied vocal EQ, loudness matching, and clean cuts. DELIVERABLES Full Episode Vertical Clips Audio Master TECHNIQUES DEMONSTRATED Multi-Cam Switch Vocal EQ TOOLS USED Adobe Premiere Pro Adobe Audition Atideto Studio Study Commission a similar edit Next study: Optical Depth & VFX",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Podcast & Clip Mix"
+        },
+        {
+          "tag": "h2",
+          "text": "DELIVERABLES"
+        },
+        {
+          "tag": "h2",
+          "text": "TECHNIQUES DEMONSTRATED"
+        },
+        {
+          "tag": "h2",
+          "text": "TOOLS USED"
+        }
+      ],
+      "paragraphs": [
+        "Multi-cam speaker switching, vocal polish, and clip exports.",
+        "Turn full episodes into polished weekly clips.",
+        "Clean room noise while keeping natural dialogue.",
+        "Applied vocal EQ, loudness matching, and clean cuts.",
+        "Atideto Studio Study"
+      ],
+      "buttons": [
+        "Play cut",
+        "Play video",
+        "Unmute audio",
+        "Disable captions",
+        "Toggle fullscreen playback"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 0,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [
+        {
+          "src": "/media/videos/podcast-studio-master.mp4",
+          "poster": "/media/podcast-studio-169.webp",
+          "preload": "metadata",
+          "ariaHidden": null,
+          "tracks": [
+            {
+              "kind": "captions",
+              "src": "/media/captions/podcast-studio.vtt",
+              "srcLang": "en"
+            }
+          ]
+        }
+      ],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/prism-optical",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 5,
+        "domContentLoadedMs": 32,
+        "loadMs": 39,
+        "fcpMs": 56,
+        "lcpMs": 56,
+        "cls": 0,
+        "resourceCount": 44,
+        "transferKB": 16
+      },
+      "horizontalOverflow": false
+    },
+    "/work/prism-optical": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": true,
+        "rawHtmlBytes": 30121
+      },
+      "lang": "en",
+      "title": "Optical Depth & VFX | Atideto Technologies",
+      "description": "Alpha matting, parallax plates, and clean title motion. (Concept / Studio Study — Motion & VFX)",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Optical Depth & VFX | Atideto Technologies",
+        "description": "Alpha matting, parallax plates, and clean title motion.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/vanguard-composite.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "VideoObject",
+          "name": "Optical Depth & VFX",
+          "description": "Alpha matting, parallax plates, and clean title motion.",
+          "thumbnailUrl": "/media/vanguard-composite.webp",
+          "contentUrl": "/media/videos/prism-master.mp4",
+          "uploadDate": "2026-12-13",
+          "creator": {
+            "@type": "Organization",
+            "name": "Atideto Technologies",
+            "url": "https://www.atideto.in/"
+          }
+        }
+      ],
+      "h1Count": 1,
+      "h1Text": [
+        "Optical Depth & VFX"
+      ],
+      "visibleMainText": "Back to all studies Concept / Studio Study Motion & VFX · 16:9 · 00:10 Optical Depth & VFX Alpha matting, parallax plates, and clean title motion. Play cut 00:00 / 00:10 01 · OBJECTIVE Show clean layer separation and optical depth. 02 · EDITORIAL CHALLENGE Isolate dark metallic edges with zero halos. 03 · EDITING DECISION Combined clean alpha mattes with subtle depth motion. DELIVERABLES Motion Title Pass Alpha Layer Files TECHNIQUES DEMONSTRATED Matte Cleanup 2.5D Parallax TOOLS USED Adobe After Effects Blender Adobe Photoshop Atideto Studio Study Commission a similar edit Next study: Cinema Brand Cut",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Optical Depth & VFX"
+        },
+        {
+          "tag": "h2",
+          "text": "DELIVERABLES"
+        },
+        {
+          "tag": "h2",
+          "text": "TECHNIQUES DEMONSTRATED"
+        },
+        {
+          "tag": "h2",
+          "text": "TOOLS USED"
+        }
+      ],
+      "paragraphs": [
+        "Alpha matting, parallax plates, and clean title motion.",
+        "Show clean layer separation and optical depth.",
+        "Isolate dark metallic edges with zero halos.",
+        "Combined clean alpha mattes with subtle depth motion.",
+        "Atideto Studio Study"
+      ],
+      "buttons": [
+        "Play cut",
+        "Play video",
+        "Unmute audio",
+        "Disable captions",
+        "Toggle fullscreen playback"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 0,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [
+        {
+          "src": "/media/videos/prism-master.mp4",
+          "poster": "/media/vanguard-composite.webp",
+          "preload": "metadata",
+          "ariaHidden": null,
+          "tracks": [
+            {
+              "kind": "captions",
+              "src": "/media/captions/prism.vtt",
+              "srcLang": "en"
+            }
+          ]
+        }
+      ],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/cinema-brand-cut",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 5,
+        "domContentLoadedMs": 27,
+        "loadMs": 38,
+        "fcpMs": 52,
+        "lcpMs": 52,
+        "cls": 0,
+        "resourceCount": 44,
+        "transferKB": 16
+      },
+      "horizontalOverflow": false
+    },
+    "/services": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 43205
+      },
+      "lang": "en",
+      "title": "Video Editing Services | Atideto Technologies",
+      "description": "Explore nine specialized post-production services from Atideto Technologies: Reels, YouTube, product videos, social ads, corporate films, podcasts, motion VFX, AI-assisted video, and short film editing.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services",
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Editing services."
+      ],
+      "visibleMainText": "SERVICES · 01–09 Editing services. Choose a service to view output styles, craft focus and how we work. 01 9:16 Vertical Reels & Short-Form Editing Short-form edits shaped around clear hooks, pacing and mobile storytelling. Explore service 02 Long-Form YouTube & Long-Form Editing Well-paced creator videos, tutorials, video essays and documentary edits. Explore service 03 Product Product & E-commerce Videos Clear product showcases, demos and storefront edits built around detail. Explore service 04 Paid Social Social Media Advertisements Campaign-ready direct-response, UGC and multi-version ad creatives. Explore service 05 Corporate Corporate Video Editing Cohesive company stories, executive interviews, testimonials and internal media. Explore service 06 Audio + Clips Podcast & Content Repurposing Multi-cam episode edits paired with clean highlight clips for social feeds. Explore service 07 Motion & VFX Motion Graphics & Visual Effects Kinetic typography, brand motion, explainers and clean optical compositing. Explore service 08 AI-Assisted AI-Powered Video Production Human-directed AI concepts, image-to-video and authorized adaptation. Explore service 09 Narrative Short Film Editing Story-first assembly, pacing, sound design and color finishing for short films. Explore service",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Editing services."
+        },
+        {
+          "tag": "h2",
+          "text": "Reels & Short-Form Editing"
+        },
+        {
+          "tag": "h2",
+          "text": "YouTube & Long-Form Editing"
+        },
+        {
+          "tag": "h2",
+          "text": "Product & E-commerce Videos"
+        },
+        {
+          "tag": "h2",
+          "text": "Social Media Advertisements"
+        },
+        {
+          "tag": "h2",
+          "text": "Corporate Video Editing"
+        },
+        {
+          "tag": "h2",
+          "text": "Podcast & Content Repurposing"
+        },
+        {
+          "tag": "h2",
+          "text": "Motion Graphics & Visual Effects"
+        },
+        {
+          "tag": "h2",
+          "text": "AI-Powered Video Production"
+        },
+        {
+          "tag": "h2",
+          "text": "Short Film Editing"
+        }
+      ],
+      "paragraphs": [
+        "Choose a service to view output styles, craft focus and how we work.",
+        "Short-form edits shaped around clear hooks, pacing and mobile storytelling.",
+        "Well-paced creator videos, tutorials, video essays and documentary edits.",
+        "Clear product showcases, demos and storefront edits built around detail.",
+        "Campaign-ready direct-response, UGC and multi-version ad creatives.",
+        "Cohesive company stories, executive interviews, testimonials and internal media.",
+        "Multi-cam episode edits paired with clean highlight clips for social feeds.",
+        "Kinetic typography, brand motion, explainers and clean optical compositing.",
+        "Human-directed AI concepts, image-to-video and authorized adaptation.",
+        "Story-first assembly, pacing, sound design and color finishing for short films."
+      ],
+      "buttons": [],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 1,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/service-reels-169.webp",
+          "alt": "Vertical smartphone mounted on a matte-black studio rig with cobalt rim light",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-beat-02-scopes.webp",
+          "alt": "Video editor in a dark grading bay viewing RGB scopes and a long-form timeline",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/lens-optic-169.webp",
+          "alt": "Black studio commercial camera lens lit on a clean dark surface",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-switcher-169.webp",
+          "alt": "Broadcast video switcher console with lit multi-source editing controls",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-hero-desktop.webp",
+          "alt": "Matte-black anamorphic cinema prime lens against an obsidian grading room backdrop",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1600,
+          "naturalHeight": 900,
+          "complete": true
+        },
+        {
+          "src": "/media/podcast-studio-169.webp",
+          "alt": "Walnut acoustic podcast studio with twin broadcast microphones and cobalt accent light",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/vanguard-composite.webp",
+          "alt": "Anodized cinema lens ring beside a refractive cobalt optical prism on a dark backdrop",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/service-ai-169.webp",
+          "alt": "Layered frosted dark glass optical plates refracting cobalt light on an obsidian surface",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/service-short-film-169.webp",
+          "alt": "Matte-black 35mm cinema film reel and coiled celluloid strip beside a dark clapperboard edge",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/services/ai-assisted-video",
+        "/services/brand-films",
+        "/services/motion-graphics",
+        "/services/podcast-repurposing",
+        "/services/product-ads",
+        "/services/reels-shorts",
+        "/services/short-film-editing",
+        "/services/social-ads",
+        "/services/youtube-editing",
+        "/work",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 4,
+        "domContentLoadedMs": 30,
+        "loadMs": 33,
+        "fcpMs": 64,
+        "lcpMs": 64,
+        "cls": 0,
+        "resourceCount": 56,
+        "transferKB": 134
+      },
+      "horizontalOverflow": false
+    },
+    "/services/reels-shorts": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 32568
+      },
+      "lang": "en",
+      "title": "Reels & Short-Form Editing | Atideto Technologies",
+      "description": "Short-form edits for creators and brands, shaped around clear hooks, engaging pacing and platform-ready storytelling.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/reels-shorts",
+      "og": {
+        "title": "Reels & Short-Form Editing | Atideto Technologies",
+        "description": "Short-form edits for creators and brands, shaped around clear hooks, engaging pacing and platform-ready storytelling.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/service-reels-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Make every second count."
+      ],
+      "visibleMainText": "Services / Reels & Short-Form Editing 01 · REELS & SHORT-FORM EDITING Make every second count. Short-form edits for creators and brands, shaped around clear hooks, engaging pacing and platform-ready storytelling. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Talking-head 02 High-retention 03 Cinematic lifestyle 04 Motion-led 05 Product-focused shorts STYLE 01 Talking-head Refine spoken content with readable captions, precise cuts and relevant visual support. Concept / Studio Study Open study: Reels & Social Cutdowns CRAFT & TOOLS The craft behind the edit. 01 Hook structure Opening frames built to anchor attention immediately. 02 Rhythm and pacing Tight visual timing matched to speech and sound cues. 03 Caption design High-contrast typography placed inside mobile safe areas. 04 Audio clarity Clean dialogue balance for mobile speakers and headphones. 05 Vertical safe-area framing Subjects positioned cleanly away from app overlays. CONFIRMED TOOLS Adobe Premiere Pro Adobe After Effects DaVinci Resolve HOW WE WORK Simple four-step handoff. 01 Share footage Send raw clips, target platform and style references. 02 Agree style Confirm the hook direction, captions and visual pacing. 03 Edit & polish Cut, caption and balance color and audio cleanly. 04 Review & export Review notes and deliver the agreed vertical formats. Turn your footage into a stronger short. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 02 YouTube & Long-Form Editing 06 Podcast & Content Repurposing 04 Social Media Advertisements",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Make every second count."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Talking-head"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Hook structure"
+        },
+        {
+          "tag": "h3",
+          "text": "Rhythm and pacing"
+        },
+        {
+          "tag": "h3",
+          "text": "Caption design"
+        },
+        {
+          "tag": "h3",
+          "text": "Audio clarity"
+        },
+        {
+          "tag": "h3",
+          "text": "Vertical safe-area framing"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Share footage"
+        },
+        {
+          "tag": "h3",
+          "text": "Agree style"
+        },
+        {
+          "tag": "h3",
+          "text": "Edit & polish"
+        },
+        {
+          "tag": "h3",
+          "text": "Review & export"
+        },
+        {
+          "tag": "h2",
+          "text": "Turn your footage into a stronger short."
+        }
+      ],
+      "paragraphs": [
+        "Short-form edits for creators and brands, shaped around clear hooks, engaging pacing and platform-ready storytelling.",
+        "Refine spoken content with readable captions, precise cuts and relevant visual support.",
+        "Build an engaging opening and purposeful pacing around the strongest moments.",
+        "Tell a compact visual story with coherent color, framing and sound.",
+        "Use animated text and graphics to clarify or emphasize key ideas.",
+        "Highlight a product or feature in a concise vertical edit.",
+        "Refine spoken content with readable captions, precise cuts and relevant visual support.",
+        "Opening frames built to anchor attention immediately.",
+        "Tight visual timing matched to speech and sound cues.",
+        "High-contrast typography placed inside mobile safe areas.",
+        "Clean dialogue balance for mobile speakers and headphones.",
+        "Subjects positioned cleanly away from app overlays.",
+        "Send raw clips, target platform and style references.",
+        "Confirm the hook direction, captions and visual pacing.",
+        "Cut, caption and balance color and audio cleanly.",
+        "Review notes and deliver the agreed vertical formats.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Talking-head",
+        "02 High-retention",
+        "03 Cinematic lifestyle",
+        "04 Motion-led",
+        "05 Product-focused shorts"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/service-reels-169.webp",
+          "alt": "Vertical smartphone mounted on a matte-black studio rig with cobalt rim light",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-switcher-169.webp",
+          "alt": "Broadcast video switcher console with lit multi-source editing buttons",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=reels-shorts",
+        "/partnership",
+        "/partnership?service=reels-shorts",
+        "/privacy",
+        "/services",
+        "/services/podcast-repurposing",
+        "/services/social-ads",
+        "/services/youtube-editing",
+        "/work",
+        "/work/multi-format-ads",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 4,
+        "domContentLoadedMs": 36,
+        "loadMs": 36,
+        "fcpMs": 48,
+        "lcpMs": 48,
+        "cls": 0,
+        "resourceCount": 44,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/youtube-editing": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 32583
+      },
+      "lang": "en",
+      "title": "YouTube & Long-Form Editing | Atideto Technologies",
+      "description": "Long-form edits that organize footage into clear, well-paced stories, from creator videos to educational and documentary-style content.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/youtube-editing",
+      "og": {
+        "title": "YouTube & Long-Form Editing | Atideto Technologies",
+        "description": "Long-form edits that organize footage into clear, well-paced stories, from creator videos to educational and documentary-style content.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/editor-beat-02-scopes.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Give the story its rhythm."
+      ],
+      "visibleMainText": "Services / YouTube & Long-Form Editing 02 · YOUTUBE & LONG-FORM EDITING Give the story its rhythm. Long-form edits that organize footage into clear, well-paced stories, from creator videos to educational and documentary-style content. Explore styles Start a project EDITING STYLES Output styles. 01 Creator and vlog 02 Educational 03 Documentary-style 04 Faceless / voiceover-led 05 Video essays STYLE 01 Creator and vlog Structure everyday footage into a coherent and natural viewing experience. Concept / Studio Study Open study: Long-Form Edit & Grade CRAFT & TOOLS The craft behind the edit. 01 Narrative structure Clear acts and transitions across longer runtimes. 02 Continuity Seamless cut progression between angles and sequences. 03 B-roll selection Visual cutaways that reinforce spoken explanations. 04 Audio consistency Even voice levels and subtle sound transitions. 05 Chapter pacing Balanced energy between key sections of the episode. CONFIRMED TOOLS Adobe Premiere Pro DaVinci Resolve Adobe After Effects Adobe Audition HOW WE WORK Simple four-step handoff. 01 Receive material Share raw footage, script or episode outline. 02 Set structure Align on narrative flow and visual references. 03 Assemble & refine Build the full cut, graphics and audio mix. 04 Review & deliver Address notes and export the agreed master. Make the next episode worth watching. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 01 Reels & Short-Form Editing 06 Podcast & Content Repurposing 07 Motion Graphics & Visual Effects",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Give the story its rhythm."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Creator and vlog"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Narrative structure"
+        },
+        {
+          "tag": "h3",
+          "text": "Continuity"
+        },
+        {
+          "tag": "h3",
+          "text": "B-roll selection"
+        },
+        {
+          "tag": "h3",
+          "text": "Audio consistency"
+        },
+        {
+          "tag": "h3",
+          "text": "Chapter pacing"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Receive material"
+        },
+        {
+          "tag": "h3",
+          "text": "Set structure"
+        },
+        {
+          "tag": "h3",
+          "text": "Assemble & refine"
+        },
+        {
+          "tag": "h3",
+          "text": "Review & deliver"
+        },
+        {
+          "tag": "h2",
+          "text": "Make the next episode worth watching."
+        }
+      ],
+      "paragraphs": [
+        "Long-form edits that organize footage into clear, well-paced stories, from creator videos to educational and documentary-style content.",
+        "Structure everyday footage into a coherent and natural viewing experience.",
+        "Make explanations easier to follow with purposeful graphics and visual cues.",
+        "Build narrative progression from interviews, B-roll and supporting footage.",
+        "Pair authorized visuals with narration and well-timed cuts.",
+        "Shape longer ideas around clear sections and visual evidence.",
+        "Structure everyday footage into a coherent and natural viewing experience.",
+        "Clear acts and transitions across longer runtimes.",
+        "Seamless cut progression between angles and sequences.",
+        "Visual cutaways that reinforce spoken explanations.",
+        "Even voice levels and subtle sound transitions.",
+        "Balanced energy between key sections of the episode.",
+        "Share raw footage, script or episode outline.",
+        "Align on narrative flow and visual references.",
+        "Build the full cut, graphics and audio mix.",
+        "Address notes and export the agreed master.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Creator and vlog",
+        "02 Educational",
+        "03 Documentary-style",
+        "04 Faceless / voiceover-led",
+        "05 Video essays"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-beat-02-scopes.webp",
+          "alt": "Video editor in a dark grading bay viewing RGB scopes and a long-form timeline",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-beat-02-scopes.webp",
+          "alt": "Video editor working at a dark color grading workstation showing RGB scopes and timeline",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=youtube-editing",
+        "/partnership",
+        "/partnership?service=youtube-editing",
+        "/privacy",
+        "/services",
+        "/services/motion-graphics",
+        "/services/podcast-repurposing",
+        "/services/reels-shorts",
+        "/work",
+        "/work/editing-bay-pacing",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 6,
+        "domContentLoadedMs": 29,
+        "loadMs": 30,
+        "fcpMs": 44,
+        "lcpMs": 44,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/product-ads": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 32384
+      },
+      "lang": "en",
+      "title": "Product & E-commerce Videos | Atideto Technologies",
+      "description": "Product edits that turn features, details and use cases into clear visual stories for online stores and campaigns.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/product-ads",
+      "og": {
+        "title": "Product & E-commerce Videos | Atideto Technologies",
+        "description": "Product edits that turn features, details and use cases into clear visual stories for online stores and campaigns.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/lens-optic-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Put the product in focus."
+      ],
+      "visibleMainText": "Services / Product & E-commerce Videos 03 · PRODUCT & E-COMMERCE VIDEOS Put the product in focus. Product edits that turn features, details and use cases into clear visual stories for online stores and campaigns. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Product showcase 02 Demonstration 03 Lifestyle product 04 Launch video 05 E-commerce listing STYLE 01 Product showcase Emphasize materials, form and key features using approved product footage. Concept / Studio Study Open study: Product Optic Ad CRAFT & TOOLS The craft behind the edit. 01 Product shot sequencing Ordered reveals leading from form to practical detail. 02 Detail emphasis Controlled micro-contrast highlighting texture and finish. 03 Color consistency Accurate tones matched closely to the actual product. 04 Graphic callouts Minimal labels that clarify key features cleanly. 05 Format adaptation Tailored framing for storefronts and social feeds. CONFIRMED TOOLS Adobe Premiere Pro Adobe After Effects DaVinci Resolve Adobe Photoshop HOW WE WORK Simple four-step handoff. 01 Share product assets Provide product footage and approved claims. 02 Prioritize features Confirm key angles, order and visual tone. 03 Edit & grade Assemble shots, balance color and add callouts. 04 Review & export Finalize edits in the agreed storefront ratios. Show what makes your product different. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 04 Social Media Advertisements 07 Motion Graphics & Visual Effects 05 Corporate Video Editing",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Put the product in focus."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Product showcase"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Product shot sequencing"
+        },
+        {
+          "tag": "h3",
+          "text": "Detail emphasis"
+        },
+        {
+          "tag": "h3",
+          "text": "Color consistency"
+        },
+        {
+          "tag": "h3",
+          "text": "Graphic callouts"
+        },
+        {
+          "tag": "h3",
+          "text": "Format adaptation"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Share product assets"
+        },
+        {
+          "tag": "h3",
+          "text": "Prioritize features"
+        },
+        {
+          "tag": "h3",
+          "text": "Edit & grade"
+        },
+        {
+          "tag": "h3",
+          "text": "Review & export"
+        },
+        {
+          "tag": "h2",
+          "text": "Show what makes your product different."
+        }
+      ],
+      "paragraphs": [
+        "Product edits that turn features, details and use cases into clear visual stories for online stores and campaigns.",
+        "Emphasize materials, form and key features using approved product footage.",
+        "Show how the product works through clear, ordered visual steps.",
+        "Place the product in a relevant use context through purposeful editing.",
+        "Build a concise reveal around the product's defining qualities.",
+        "Adapt the edit to the agreed marketplace or storefront requirements.",
+        "Emphasize materials, form and key features using approved product footage.",
+        "Ordered reveals leading from form to practical detail.",
+        "Controlled micro-contrast highlighting texture and finish.",
+        "Accurate tones matched closely to the actual product.",
+        "Minimal labels that clarify key features cleanly.",
+        "Tailored framing for storefronts and social feeds.",
+        "Provide product footage and approved claims.",
+        "Confirm key angles, order and visual tone.",
+        "Assemble shots, balance color and add callouts.",
+        "Finalize edits in the agreed storefront ratios.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Product showcase",
+        "02 Demonstration",
+        "03 Lifestyle product",
+        "04 Launch video",
+        "05 E-commerce listing"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/lens-optic-169.webp",
+          "alt": "Black studio commercial camera lens lit on a clean dark surface",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/lens-optic-169.webp",
+          "alt": "Black studio zoom lens isolated against a clean dark background",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=product-ads",
+        "/partnership",
+        "/partnership?service=product-ads",
+        "/privacy",
+        "/services",
+        "/services/brand-films",
+        "/services/motion-graphics",
+        "/services/social-ads",
+        "/work",
+        "/work/product-optic-grade",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 3,
+        "domContentLoadedMs": 24,
+        "loadMs": 24,
+        "fcpMs": 48,
+        "lcpMs": 416,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/social-ads": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 32367
+      },
+      "lang": "en",
+      "title": "Social Media Advertisements | Atideto Technologies",
+      "description": "Campaign-ready edits that communicate the offer clearly and adapt creative treatments to the intended audience and placement.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/social-ads",
+      "og": {
+        "title": "Social Media Advertisements | Atideto Technologies",
+        "description": "Campaign-ready edits that communicate the offer clearly and adapt creative treatments to the intended audience and placement.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/editor-switcher-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Make the message land."
+      ],
+      "visibleMainText": "Services / Social Media Advertisements 04 · SOCIAL MEDIA ADVERTISEMENTS Make the message land. Campaign-ready edits that communicate the offer clearly and adapt creative treatments to the intended audience and placement. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Direct-response 02 UGC-style 03 Brand campaign 04 Creative variations 05 Promotional STYLE 01 Direct-response Build a clear sequence from opening message to offer and call to action. Concept / Studio Study Open study: Reels & Social Cutdowns CRAFT & TOOLS The craft behind the edit. 01 Hook sequencing Distinct opening frames engineered for fast feeds. 02 Messaging hierarchy Clear separation between headline, benefit and offer. 03 CTA timing Closing actions paced cleanly for viewer comprehension. 04 Platform framing Native composition tailored to each ad placement. 05 Creative versioning Organized hook and aspect variations from one edit. CONFIRMED TOOLS Adobe Premiere Pro Adobe After Effects Adobe Photoshop HOW WE WORK Simple four-step handoff. 01 Receive brief Share approved claims, offer and source assets. 02 Plan versions Agree audience, opening hooks and placement ratios. 03 Edit variations Cut cohesive campaign versions and captions. 04 Deliver placements Review and export placement-specific ad files. Give your next campaign a clear visual voice. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 03 Product & E-commerce Videos 01 Reels & Short-Form Editing 08 AI-Powered Video Production",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Make the message land."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Direct-response"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Hook sequencing"
+        },
+        {
+          "tag": "h3",
+          "text": "Messaging hierarchy"
+        },
+        {
+          "tag": "h3",
+          "text": "CTA timing"
+        },
+        {
+          "tag": "h3",
+          "text": "Platform framing"
+        },
+        {
+          "tag": "h3",
+          "text": "Creative versioning"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Receive brief"
+        },
+        {
+          "tag": "h3",
+          "text": "Plan versions"
+        },
+        {
+          "tag": "h3",
+          "text": "Edit variations"
+        },
+        {
+          "tag": "h3",
+          "text": "Deliver placements"
+        },
+        {
+          "tag": "h2",
+          "text": "Give your next campaign a clear visual voice."
+        }
+      ],
+      "paragraphs": [
+        "Campaign-ready edits that communicate the offer clearly and adapt creative treatments to the intended audience and placement.",
+        "Build a clear sequence from opening message to offer and call to action.",
+        "Edit authentic supplied creator footage into concise, platform-native ads.",
+        "Maintain a consistent campaign identity across approved video versions.",
+        "Develop agreed alternative hooks, cuts or formats from approved assets.",
+        "Present launches, events or offers with clear information and timing.",
+        "Build a clear sequence from opening message to offer and call to action.",
+        "Distinct opening frames engineered for fast feeds.",
+        "Clear separation between headline, benefit and offer.",
+        "Closing actions paced cleanly for viewer comprehension.",
+        "Native composition tailored to each ad placement.",
+        "Organized hook and aspect variations from one edit.",
+        "Share approved claims, offer and source assets.",
+        "Agree audience, opening hooks and placement ratios.",
+        "Cut cohesive campaign versions and captions.",
+        "Review and export placement-specific ad files.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Direct-response",
+        "02 UGC-style",
+        "03 Brand campaign",
+        "04 Creative variations",
+        "05 Promotional"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-switcher-169.webp",
+          "alt": "Broadcast video switcher console with lit multi-source editing controls",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-switcher-169.webp",
+          "alt": "Broadcast video switcher console with lit multi-source editing buttons",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=social-ads",
+        "/partnership",
+        "/partnership?service=social-ads",
+        "/privacy",
+        "/services",
+        "/services/ai-assisted-video",
+        "/services/product-ads",
+        "/services/reels-shorts",
+        "/work",
+        "/work/multi-format-ads",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 5,
+        "domContentLoadedMs": 26,
+        "loadMs": 27,
+        "fcpMs": 48,
+        "lcpMs": 48,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/brand-films": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 32557
+      },
+      "lang": "en",
+      "title": "Corporate Video Editing | Atideto Technologies",
+      "description": "Professional corporate and business films that communicate company identity, people, products and purpose with a coherent visual narrative.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/brand-films",
+      "og": {
+        "title": "Corporate Video Editing | Atideto Technologies",
+        "description": "Professional corporate and business films that communicate company identity, people, products and purpose with a coherent visual narrative.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/editor-hero-desktop.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Tell the story behind the brand."
+      ],
+      "visibleMainText": "Services / Corporate Video Editing 05 · CORPORATE VIDEO EDITING Tell the story behind the brand. Professional corporate and business films that communicate company identity, people, products and purpose with a coherent visual narrative. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Brand film 02 Corporate introduction 03 Interviews 04 Testimonial 05 Internal communication STYLE 01 Brand film Connect supplied visuals and messaging into a cohesive company story. Concept / Studio Study Open study: Cinema Brand Cut CRAFT & TOOLS The craft behind the edit. 01 Interview assembly Clear spoken edits preserving natural tone and accuracy. 02 Visual continuity Cohesive shot order pairing B-roll with narration. 03 Brand consistency Restrained titles aligned to company guidelines. 04 Audio mixing Balanced speech, room tone and subtle background score. 05 Title treatment Clean lower-thirds and closing slates. CONFIRMED TOOLS Adobe Premiere Pro DaVinci Resolve Adobe After Effects Adobe Audition HOW WE WORK Simple four-step handoff. 01 Receive guidelines Collect brand rules, footage and key message. 02 Align narrative Agree editorial structure and overall tone. 03 Edit interviews Shape dialogue, visuals, color and sound mix. 04 Stakeholder review Apply notes and deliver the approved master. Tell your company's story with clarity. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 03 Product & E-commerce Videos 02 YouTube & Long-Form Editing 07 Motion Graphics & Visual Effects",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Tell the story behind the brand."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Brand film"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Interview assembly"
+        },
+        {
+          "tag": "h3",
+          "text": "Visual continuity"
+        },
+        {
+          "tag": "h3",
+          "text": "Brand consistency"
+        },
+        {
+          "tag": "h3",
+          "text": "Audio mixing"
+        },
+        {
+          "tag": "h3",
+          "text": "Title treatment"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Receive guidelines"
+        },
+        {
+          "tag": "h3",
+          "text": "Align narrative"
+        },
+        {
+          "tag": "h3",
+          "text": "Edit interviews"
+        },
+        {
+          "tag": "h3",
+          "text": "Stakeholder review"
+        },
+        {
+          "tag": "h2",
+          "text": "Tell your company's story with clarity."
+        }
+      ],
+      "paragraphs": [
+        "Professional corporate and business films that communicate company identity, people, products and purpose with a coherent visual narrative.",
+        "Connect supplied visuals and messaging into a cohesive company story.",
+        "Present a company's offering and identity with a clear editorial structure.",
+        "Refine spoken contributions with relevant supporting footage and clean audio.",
+        "Edit genuine authorized customer interviews without changing their meaning.",
+        "Make company announcements, training or presentations easy to follow.",
+        "Connect supplied visuals and messaging into a cohesive company story.",
+        "Clear spoken edits preserving natural tone and accuracy.",
+        "Cohesive shot order pairing B-roll with narration.",
+        "Restrained titles aligned to company guidelines.",
+        "Balanced speech, room tone and subtle background score.",
+        "Clean lower-thirds and closing slates.",
+        "Collect brand rules, footage and key message.",
+        "Agree editorial structure and overall tone.",
+        "Shape dialogue, visuals, color and sound mix.",
+        "Apply notes and deliver the approved master.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Brand film",
+        "02 Corporate introduction",
+        "03 Interviews",
+        "04 Testimonial",
+        "05 Internal communication"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-hero-desktop.webp",
+          "alt": "Matte-black anamorphic cinema prime lens against an obsidian grading room backdrop",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1600,
+          "naturalHeight": 900,
+          "complete": true
+        },
+        {
+          "src": "/media/editor-hero-desktop.webp",
+          "alt": "Matte-black anamorphic cinema prime lens in a dark grading bay",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1600,
+          "naturalHeight": 900,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=brand-films",
+        "/partnership",
+        "/partnership?service=brand-films",
+        "/privacy",
+        "/services",
+        "/services/motion-graphics",
+        "/services/product-ads",
+        "/services/youtube-editing",
+        "/work",
+        "/work/cinema-brand-cut",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 5,
+        "domContentLoadedMs": 33,
+        "loadMs": 34,
+        "fcpMs": 56,
+        "lcpMs": 56,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/podcast-repurposing": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 32727
+      },
+      "lang": "en",
+      "title": "Podcast & Content Repurposing | Atideto Technologies",
+      "description": "Podcast edits and selected short clips that preserve the conversation while adapting it for different viewing and listening formats.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/podcast-repurposing",
+      "og": {
+        "title": "Podcast & Content Repurposing | Atideto Technologies",
+        "description": "Podcast edits and selected short clips that preserve the conversation while adapting it for different viewing and listening formats.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/podcast-studio-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "One conversation. More ways to share it."
+      ],
+      "visibleMainText": "Services / Podcast & Content Repurposing 06 · PODCAST & CONTENT REPURPOSING One conversation. More ways to share it. Podcast edits and selected short clips that preserve the conversation while adapting it for different viewing and listening formats. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Full episode 02 Multicamera 03 Highlight clips 04 Vertical repurposing 05 Audio-focused STYLE 01 Full episode Refine conversation flow and remove agreed distractions while preserving meaning. Concept / Studio Study Open study: Podcast & Clip Mix CRAFT & TOOLS The craft behind the edit. 01 Multicamera sync Clean angle switching tied closely to each speaker. 02 Dialogue clarity Noise reduction, EQ and consistent loudness levels. 03 Clip selection Strong standalone excerpts lifted accurately in context. 04 Caption timing Readable subtitles synced tightly to natural speech. 05 Framing Clean speaker crops adapted for horizontal and vertical feeds. CONFIRMED TOOLS Adobe Premiere Pro DaVinci Resolve Adobe Audition Adobe After Effects HOW WE WORK Simple four-step handoff. 01 Send tracks Share recorded episode video and isolated audio. 02 Set clip criteria Agree edit style, cuts and clip selection goals. 03 Assemble & mix Edit the episode, balance voices and cut highlights. 04 Deliver formats Review and export agreed episode and clip files. Give each conversation a longer life. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 01 Reels & Short-Form Editing 02 YouTube & Long-Form Editing 05 Corporate Video Editing",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "One conversation. More ways to share it."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Full episode"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Multicamera sync"
+        },
+        {
+          "tag": "h3",
+          "text": "Dialogue clarity"
+        },
+        {
+          "tag": "h3",
+          "text": "Clip selection"
+        },
+        {
+          "tag": "h3",
+          "text": "Caption timing"
+        },
+        {
+          "tag": "h3",
+          "text": "Framing"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Send tracks"
+        },
+        {
+          "tag": "h3",
+          "text": "Set clip criteria"
+        },
+        {
+          "tag": "h3",
+          "text": "Assemble & mix"
+        },
+        {
+          "tag": "h3",
+          "text": "Deliver formats"
+        },
+        {
+          "tag": "h2",
+          "text": "Give each conversation a longer life."
+        }
+      ],
+      "paragraphs": [
+        "Podcast edits and selected short clips that preserve the conversation while adapting it for different viewing and listening formats.",
+        "Refine conversation flow and remove agreed distractions while preserving meaning.",
+        "Coordinate available camera angles to support speakers and context.",
+        "Select meaningful moments and shape them into self-contained clips.",
+        "Adapt approved highlights for short-form platforms with appropriate framing.",
+        "Improve voice clarity and listening consistency using supplied recordings.",
+        "Refine conversation flow and remove agreed distractions while preserving meaning.",
+        "Clean angle switching tied closely to each speaker.",
+        "Noise reduction, EQ and consistent loudness levels.",
+        "Strong standalone excerpts lifted accurately in context.",
+        "Readable subtitles synced tightly to natural speech.",
+        "Clean speaker crops adapted for horizontal and vertical feeds.",
+        "Share recorded episode video and isolated audio.",
+        "Agree edit style, cuts and clip selection goals.",
+        "Edit the episode, balance voices and cut highlights.",
+        "Review and export agreed episode and clip files.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Full episode",
+        "02 Multicamera",
+        "03 Highlight clips",
+        "04 Vertical repurposing",
+        "05 Audio-focused"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/podcast-studio-169.webp",
+          "alt": "Walnut acoustic podcast studio with twin broadcast microphones and cobalt accent light",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/podcast-studio-169.webp",
+          "alt": "Walnut acoustic podcast studio with twin broadcast microphones and cobalt light strip",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=podcast-repurposing",
+        "/partnership",
+        "/partnership?service=podcast-repurposing",
+        "/privacy",
+        "/services",
+        "/services/brand-films",
+        "/services/reels-shorts",
+        "/services/youtube-editing",
+        "/work",
+        "/work/podcast-studio-mix",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 3,
+        "domContentLoadedMs": 23,
+        "loadMs": 23,
+        "fcpMs": 44,
+        "lcpMs": 424,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/motion-graphics": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 32422
+      },
+      "lang": "en",
+      "title": "Motion Graphics & Visual Effects | Atideto Technologies",
+      "description": "Motion design and compositing that make ideas clearer, strengthen visual identity and enhance approved footage.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/motion-graphics",
+      "og": {
+        "title": "Motion Graphics & Visual Effects | Atideto Technologies",
+        "description": "Motion design and compositing that make ideas clearer, strengthen visual identity and enhance approved footage.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/vanguard-composite.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Go beyond the captured frame."
+      ],
+      "visibleMainText": "Services / Motion Graphics & Visual Effects 07 · MOTION GRAPHICS & VISUAL EFFECTS Go beyond the captured frame. Motion design and compositing that make ideas clearer, strengthen visual identity and enhance approved footage. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Kinetic typography 02 Brand motion 03 Explainer graphics 04 Compositing 05 Visual effects STYLE 01 Kinetic typography Animate text to reinforce the message, timing and visual hierarchy. Concept / Studio Study Open study: Optical Depth & VFX CRAFT & TOOLS The craft behind the edit. 01 Motion timing & easing Deliberate acceleration curves matched to edit rhythm. 02 Keyframing Smooth controlled movement with clean optical balance. 03 Masking Crisp edge isolation without haloing or flicker. 04 Tracking Stable planar and point locks across moving shots. 05 Compositing Unified lighting and contrast across layered plates. CONFIRMED TOOLS Adobe After Effects Blender Adobe Photoshop DaVinci Resolve HOW WE WORK Simple four-step handoff. 01 Receive artwork Share the brief, brand assets and source footage. 02 Align concept Confirm visual direction and motion behavior. 03 Animate & composite Build graphics, tracks and integrated plates. 04 Review & render Verify frames and deliver agreed output formats. Make the idea move. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 03 Product & E-commerce Videos 04 Social Media Advertisements 08 AI-Powered Video Production",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Go beyond the captured frame."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Kinetic typography"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Motion timing & easing"
+        },
+        {
+          "tag": "h3",
+          "text": "Keyframing"
+        },
+        {
+          "tag": "h3",
+          "text": "Masking"
+        },
+        {
+          "tag": "h3",
+          "text": "Tracking"
+        },
+        {
+          "tag": "h3",
+          "text": "Compositing"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Receive artwork"
+        },
+        {
+          "tag": "h3",
+          "text": "Align concept"
+        },
+        {
+          "tag": "h3",
+          "text": "Animate & composite"
+        },
+        {
+          "tag": "h3",
+          "text": "Review & render"
+        },
+        {
+          "tag": "h2",
+          "text": "Make the idea move."
+        }
+      ],
+      "paragraphs": [
+        "Motion design and compositing that make ideas clearer, strengthen visual identity and enhance approved footage.",
+        "Animate text to reinforce the message, timing and visual hierarchy.",
+        "Develop logo, title or graphic movement consistent with approved identity.",
+        "Illustrate information with intentional, readable graphic animation.",
+        "Combine tracked and masked visual elements into coherent footage.",
+        "Apply agreed enhancements such as screen replacement or cleanup where supported.",
+        "Animate text to reinforce the message, timing and visual hierarchy.",
+        "Deliberate acceleration curves matched to edit rhythm.",
+        "Smooth controlled movement with clean optical balance.",
+        "Crisp edge isolation without haloing or flicker.",
+        "Stable planar and point locks across moving shots.",
+        "Unified lighting and contrast across layered plates.",
+        "Share the brief, brand assets and source footage.",
+        "Confirm visual direction and motion behavior.",
+        "Build graphics, tracks and integrated plates.",
+        "Verify frames and deliver agreed output formats.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Kinetic typography",
+        "02 Brand motion",
+        "03 Explainer graphics",
+        "04 Compositing",
+        "05 Visual effects"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/vanguard-composite.webp",
+          "alt": "Anodized cinema lens ring beside a refractive cobalt optical prism on a dark backdrop",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/media/vanguard-composite.webp",
+          "alt": "Anodized cinema lens ring and refractive cobalt prism against dark studio beam",
+          "widthAttr": "640",
+          "heightAttr": "360",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=motion-graphics",
+        "/partnership",
+        "/partnership?service=motion-graphics",
+        "/privacy",
+        "/services",
+        "/services/ai-assisted-video",
+        "/services/product-ads",
+        "/services/social-ads",
+        "/work",
+        "/work/prism-optical",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 3,
+        "domContentLoadedMs": 29,
+        "loadMs": 29,
+        "fcpMs": 44,
+        "lcpMs": 44,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/ai-assisted-video": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 31653
+      },
+      "lang": "en",
+      "title": "AI-Powered Video Production | Atideto Technologies",
+      "description": "AI-assisted creative workflows for agreed visual concepts, motion assets and video adaptation, combined with human editing and review.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/ai-assisted-video",
+      "og": {
+        "title": "AI-Powered Video Production | Atideto Technologies",
+        "description": "AI-assisted creative workflows for agreed visual concepts, motion assets and video adaptation, combined with human editing and review.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/service-ai-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "New ways to build a visual story."
+      ],
+      "visibleMainText": "Services / AI-Powered Video Production 08 · AI-POWERED VIDEO PRODUCTION New ways to build a visual story. AI-assisted creative workflows for agreed visual concepts, motion assets and video adaptation, combined with human editing and review. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Concept visualization 02 Image-to-video 03 AI-assisted advertising 04 Voice & language adaptation 05 Presenter & lip-sync STYLE 01 Concept visualization Develop illustrative visual directions from an approved creative brief. Scoped to your supplied footage and references CRAFT & TOOLS The craft behind the edit. 01 Visual consistency Unified lighting, color and tone across scenes. 02 Art direction Careful framing guidance before generating plates. 03 Compositing Blending assisted elements cleanly into edited timelines. 04 Human review Frame checks for artifacts, perspective and clarity. 05 Consent & rights checks Clear source permissions and transparent disclosure. CONFIRMED TOOLS Adobe Premiere Pro Adobe After Effects Adobe Photoshop DaVinci Resolve HOW WE WORK Simple four-step handoff. 01 Confirm brief & rights Agree intended scope, source permissions and AI usage. 02 Select direction Approve style references and source material. 03 Generate & edit Produce, integrate and carefully review outputs. 04 Deliver with notes Export agreed versions with transparent labeling. Explore a new approach to your next video. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 07 Motion Graphics & Visual Effects 04 Social Media Advertisements 03 Product & E-commerce Videos",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "New ways to build a visual story."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Concept visualization"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Visual consistency"
+        },
+        {
+          "tag": "h3",
+          "text": "Art direction"
+        },
+        {
+          "tag": "h3",
+          "text": "Compositing"
+        },
+        {
+          "tag": "h3",
+          "text": "Human review"
+        },
+        {
+          "tag": "h3",
+          "text": "Consent & rights checks"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Confirm brief & rights"
+        },
+        {
+          "tag": "h3",
+          "text": "Select direction"
+        },
+        {
+          "tag": "h3",
+          "text": "Generate & edit"
+        },
+        {
+          "tag": "h3",
+          "text": "Deliver with notes"
+        },
+        {
+          "tag": "h2",
+          "text": "Explore a new approach to your next video."
+        }
+      ],
+      "paragraphs": [
+        "AI-assisted creative workflows for agreed visual concepts, motion assets and video adaptation, combined with human editing and review.",
+        "Develop illustrative visual directions from an approved creative brief.",
+        "Animate suitable source images into short, clearly scoped motion sequences.",
+        "Combine approved AI-generated visuals with editing and campaign messaging.",
+        "Prepare authorized narration, dubbing or subtitle variants where supported.",
+        "Adapt authorized presenter material with consent and review when available.",
+        "Develop illustrative visual directions from an approved creative brief.",
+        "Unified lighting, color and tone across scenes.",
+        "Careful framing guidance before generating plates.",
+        "Blending assisted elements cleanly into edited timelines.",
+        "Frame checks for artifacts, perspective and clarity.",
+        "Clear source permissions and transparent disclosure.",
+        "Agree intended scope, source permissions and AI usage.",
+        "Approve style references and source material.",
+        "Produce, integrate and carefully review outputs.",
+        "Export agreed versions with transparent labeling.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Concept visualization",
+        "02 Image-to-video",
+        "03 AI-assisted advertising",
+        "04 Voice & language adaptation",
+        "05 Presenter & lip-sync"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/service-ai-169.webp",
+          "alt": "Layered frosted dark glass optical plates refracting cobalt light on an obsidian surface",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=ai-assisted-video",
+        "/partnership",
+        "/partnership?service=ai-assisted-video",
+        "/privacy",
+        "/services",
+        "/services/motion-graphics",
+        "/services/product-ads",
+        "/services/social-ads",
+        "/work",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 4,
+        "domContentLoadedMs": 26,
+        "loadMs": 26,
+        "fcpMs": 48,
+        "lcpMs": 48,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/services/short-film-editing": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 31046
+      },
+      "lang": "en",
+      "title": "Short Film Editing | Atideto Technologies",
+      "description": "Narrative post-production for independent filmmakers and creative teams, balancing performance pacing, continuity, sound and cinematic color.",
+      "robots": null,
+      "canonical": "http://localhost:3000/services/short-film-editing",
+      "og": {
+        "title": "Short Film Editing | Atideto Technologies",
+        "description": "Narrative post-production for independent filmmakers and creative teams, balancing performance pacing, continuity, sound and cinematic color.",
+        "url": null,
+        "type": null,
+        "siteName": null,
+        "images": [
+          "http://localhost:3000/media/service-short-film-169.webp"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Shape the story beat by beat."
+      ],
+      "visibleMainText": "Services / Short Film Editing 09 · SHORT FILM EDITING Shape the story beat by beat. Narrative post-production for independent filmmakers and creative teams, balancing performance pacing, continuity, sound and cinematic color. Explore styles Start a project Illustrative studio visual EDITING STYLES Output styles. 01 Narrative fiction 02 Short documentary 03 Festival cut 04 Trailer & teaser STYLE 01 Narrative fiction Cut scripted scenes around performance timing, subtext and emotional progression. Scoped to your supplied footage and references CRAFT & TOOLS The craft behind the edit. 01 Scene pacing Holding emotional beats and trimming slack between cuts. 02 Dialogue & J/L cuts Natural transitions linking audio across shots. 03 Continuity control Consistent eyelines, movement and spatial clarity. 04 Sound atmosphere Layered room tone, SFX and dynamic music balance. 05 Cinematic color finish Cohesive scene-to-scene mood and contrast matching. CONFIRMED TOOLS Adobe Premiere Pro DaVinci Resolve Adobe Audition Adobe After Effects HOW WE WORK Simple four-step handoff. 01 Receive dailies Share organized footage, script notes and audio sync. 02 Assembly cut Build the initial narrative structure from start to finish. 03 Fine cut & finish Refine pacing, sound design and scene color grade. 04 Picture lock & master Review final notes and deliver screening masters. Bring your film to final cut. Start a project Looking for ongoing or agency support? Explore partnerships RELATED SERVICES 05 Corporate Video Editing 02 YouTube & Long-Form Editing 07 Motion Graphics & Visual Effects",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Shape the story beat by beat."
+        },
+        {
+          "tag": "h2",
+          "text": "Output styles."
+        },
+        {
+          "tag": "h3",
+          "text": "Narrative fiction"
+        },
+        {
+          "tag": "h2",
+          "text": "The craft behind the edit."
+        },
+        {
+          "tag": "h3",
+          "text": "Scene pacing"
+        },
+        {
+          "tag": "h3",
+          "text": "Dialogue & J/L cuts"
+        },
+        {
+          "tag": "h3",
+          "text": "Continuity control"
+        },
+        {
+          "tag": "h3",
+          "text": "Sound atmosphere"
+        },
+        {
+          "tag": "h3",
+          "text": "Cinematic color finish"
+        },
+        {
+          "tag": "h2",
+          "text": "Simple four-step handoff."
+        },
+        {
+          "tag": "h3",
+          "text": "Receive dailies"
+        },
+        {
+          "tag": "h3",
+          "text": "Assembly cut"
+        },
+        {
+          "tag": "h3",
+          "text": "Fine cut & finish"
+        },
+        {
+          "tag": "h3",
+          "text": "Picture lock & master"
+        },
+        {
+          "tag": "h2",
+          "text": "Bring your film to final cut."
+        }
+      ],
+      "paragraphs": [
+        "Narrative post-production for independent filmmakers and creative teams, balancing performance pacing, continuity, sound and cinematic color.",
+        "Cut scripted scenes around performance timing, subtext and emotional progression.",
+        "Distill interviews and observational footage into a focused story arc.",
+        "Refine rhythm, picture lock and technical delivery for screening submissions.",
+        "Build intrigue and tonal momentum without revealing key story turns.",
+        "Cut scripted scenes around performance timing, subtext and emotional progression.",
+        "Holding emotional beats and trimming slack between cuts.",
+        "Natural transitions linking audio across shots.",
+        "Consistent eyelines, movement and spatial clarity.",
+        "Layered room tone, SFX and dynamic music balance.",
+        "Cohesive scene-to-scene mood and contrast matching.",
+        "Share organized footage, script notes and audio sync.",
+        "Build the initial narrative structure from start to finish.",
+        "Refine pacing, sound design and scene color grade.",
+        "Review final notes and deliver screening masters.",
+        "Looking for ongoing or agency support? Explore partnerships"
+      ],
+      "buttons": [
+        "01 Narrative fiction",
+        "02 Short documentary",
+        "03 Festival cut",
+        "04 Trailer & teaser"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 5,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/service-short-film-169.webp",
+          "alt": "Matte-black 35mm cinema film reel and coiled celluloid strip beside a dark clapperboard edge",
+          "widthAttr": "1280",
+          "heightAttr": "720",
+          "naturalWidth": 1280,
+          "naturalHeight": 720,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?service=short-film-editing",
+        "/partnership",
+        "/partnership?service=short-film-editing",
+        "/privacy",
+        "/services",
+        "/services/brand-films",
+        "/services/motion-graphics",
+        "/services/youtube-editing",
+        "/work",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 3,
+        "domContentLoadedMs": 43,
+        "loadMs": 43,
+        "fcpMs": 60,
+        "lcpMs": 60,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    },
+    "/workflow": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 34299
+      },
+      "lang": "en",
+      "title": "Tools & Workflow | Atideto Technologies",
+      "description": "Post-production software stack and six-stage editing delivery pipeline by Atideto Technologies.",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Built for speed. Cut with precision."
+      ],
+      "visibleMainText": "TOOLS & WORKFLOW Built for speed. Cut with precision. Our post-production stack and six-step delivery pipeline. 01 · SOFTWARE STACK Core tools. View studies Pr 01 Cutting & Pacing Adobe Premiere Pro Timeline edits, multi-cam switching, and hook pacing. Watch linked study Dr 02 Color Grading DaVinci Resolve Log balancing, contrast curves, and Rec.709 delivery. Watch linked study Ae 03 Motion & VFX Adobe After Effects Kinetic titles, tracking, and matte compositing. Watch linked study Au 04 Audio Mix Adobe Audition Noise cleanup, vocal EQ, and loudness leveling. Watch linked study Ps 05 Plate Prep Adobe Photoshop Clean plates, frames, and product retouching. Watch linked study Bl 06 3D & Depth Blender Camera projection and optical depth pre-viz. Watch linked study 02 · DELIVERY PIPELINE How we work. All services STEP 01 Brief Share footage, target ratio, and deadline. STEP 02 Cut Shape the hook, pacing, and story arc. STEP 03 Grade & Motion Balance color, titles, and vocal mix. STEP 04 Review Send timestamped notes for fast fixes. STEP 05 Export Render 16:9, 9:16, and 4:5 with captions. STEP 06 Deliver One-off delivery or recurring pipeline. Start a project Partnership",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Built for speed. Cut with precision."
+        },
+        {
+          "tag": "h2",
+          "text": "Core tools."
+        },
+        {
+          "tag": "h3",
+          "text": "Adobe Premiere Pro"
+        },
+        {
+          "tag": "h3",
+          "text": "DaVinci Resolve"
+        },
+        {
+          "tag": "h3",
+          "text": "Adobe After Effects"
+        },
+        {
+          "tag": "h3",
+          "text": "Adobe Audition"
+        },
+        {
+          "tag": "h3",
+          "text": "Adobe Photoshop"
+        },
+        {
+          "tag": "h3",
+          "text": "Blender"
+        },
+        {
+          "tag": "h2",
+          "text": "How we work."
+        }
+      ],
+      "paragraphs": [
+        "Our post-production stack and six-step delivery pipeline.",
+        "Timeline edits, multi-cam switching, and hook pacing.",
+        "Log balancing, contrast curves, and Rec.709 delivery.",
+        "Kinetic titles, tracking, and matte compositing.",
+        "Noise cleanup, vocal EQ, and loudness leveling.",
+        "Clean plates, frames, and product retouching.",
+        "Camera projection and optical depth pre-viz."
+      ],
+      "buttons": [
+        "STEP 01 Brief Share footage, target ratio, and deadline.",
+        "STEP 02 Cut Shape the hook, pacing, and story arc.",
+        "STEP 03 Grade & Motion Balance color, titles, and vocal mix.",
+        "STEP 04 Review Send timestamped notes for fast fixes.",
+        "STEP 05 Export Render 16:9, 9:16, and 4:5 with captions.",
+        "STEP 06 Deliver One-off delivery or recurring pipeline."
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 3,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/work/cinema-brand-cut",
+        "/work/editing-bay-pacing",
+        "/work/podcast-studio-mix",
+        "/work/prism-optical",
+        "/work/product-optic-grade",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 4,
+        "domContentLoadedMs": 29,
+        "loadMs": 29,
+        "fcpMs": 44,
+        "lcpMs": 44,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 23
+      },
+      "horizontalOverflow": false
+    },
+    "/partnership": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 23962
+      },
+      "lang": "en",
+      "title": "Partnership | Atideto Technologies",
+      "description": "Explore project-based, ongoing, campaign bulk, and white-label post-production partnerships with Atideto Technologies.",
+      "robots": null,
+      "canonical": "https://studio.atideto.in/partnership",
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "https://studio.atideto.in/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "https://studio.atideto.in/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Work with us."
+      ],
+      "visibleMainText": "PARTNERSHIP Work with us. From a single edit to ongoing production support, choose a way of working that fits your project. Explore partnership options Find the right way to work together. 01 Project-based editing For a defined video or project with a specific brief, scope and delivery schedule. BEST FOR Businesses, creators and teams with a one-time editing requirement. Agree the project brief and deliverables before editing begins. Define review and delivery milestones for that project. Discuss a project 02 Ongoing editing partnership Recurring editing support for a regular content schedule, with weekly or monthly requirements agreed together. BEST FOR Creators, brands and teams publishing content consistently. Agree the expected volume, cadence and review process. Maintain an agreed editing style and organized handoff across projects. Discuss ongoing editing 03 Campaign & bulk editing Coordinated editing for multiple videos or creative versions within a defined campaign or batch. BEST FOR Marketing teams, e-commerce businesses and product launches. Plan the batch, formats and delivery milestones together. Maintain consistent visual treatment and organize approved versions. Discuss a campaign 04 White-label post-production Behind-the-scenes editing support for agencies and production partners, aligned with their agreed client-facing requirements. BEST FOR Digital marketing agencies, production companies and creative studios. Agree brand guidelines, review responsibilities and handoff arrangements. Establish confidentiality, attribution and publication permissions before work. Discuss an agency partnership Tell us what you need. Share your project, expected volume and deadline. We can discuss the scope and the most suitable working arrangement. Start a conversation Explore our editing services",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Work with us."
+        },
+        {
+          "tag": "h2",
+          "text": "Find the right way to work together."
+        },
+        {
+          "tag": "h3",
+          "text": "Project-based editing"
+        },
+        {
+          "tag": "h3",
+          "text": "Ongoing editing partnership"
+        },
+        {
+          "tag": "h3",
+          "text": "Campaign & bulk editing"
+        },
+        {
+          "tag": "h3",
+          "text": "White-label post-production"
+        },
+        {
+          "tag": "h2",
+          "text": "Tell us what you need."
+        }
+      ],
+      "paragraphs": [
+        "From a single edit to ongoing production support, choose a way of working that fits your project.",
+        "For a defined video or project with a specific brief, scope and delivery schedule.",
+        "BEST FOR Businesses, creators and teams with a one-time editing requirement.",
+        "Recurring editing support for a regular content schedule, with weekly or monthly requirements agreed together.",
+        "BEST FOR Creators, brands and teams publishing content consistently.",
+        "Coordinated editing for multiple videos or creative versions within a defined campaign or batch.",
+        "BEST FOR Marketing teams, e-commerce businesses and product launches.",
+        "Behind-the-scenes editing support for agencies and production partners, aligned with their agreed client-facing requirements.",
+        "BEST FOR Digital marketing agencies, production companies and creative studios.",
+        "Share your project, expected volume and deadline. We can discuss the scope and the most suitable working arrangement."
+      ],
+      "buttons": [],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 3,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/contact?partnership=campaign-bulk",
+        "/contact?partnership=ongoing",
+        "/contact?partnership=project-based",
+        "/contact?partnership=white-label",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 10,
+        "domContentLoadedMs": 40,
+        "loadMs": 42,
+        "fcpMs": 44,
+        "lcpMs": 44,
+        "cls": 0,
+        "resourceCount": 41,
+        "transferKB": 19
+      },
+      "horizontalOverflow": false
+    },
+    "/about": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": true,
+        "rawHtmlBytes": 24305
+      },
+      "lang": "en",
+      "title": "About | Atideto Technologies",
+      "description": "About Atideto Technologies — video editing and post-production in Salem, Tamil Nadu, India. Every frame has a purpose.",
+      "robots": null,
+      "canonical": "http://localhost:3000/about",
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Atideto Technologies",
+          "url": "https://www.atideto.in/",
+          "email": "kiranpatil@atideto.in",
+          "telephone": "+91 8610641610",
+          "address": {
+            "@type": "PostalAddress",
+            "addressLocality": "Salem",
+            "addressRegion": "Tamil Nadu",
+            "addressCountry": "IN"
+          }
+        }
+      ],
+      "h1Count": 1,
+      "h1Text": [
+        "Every frame has a purpose."
+      ],
+      "visibleMainText": "ABOUT ATIDETO Every frame has a purpose. We are Atideto Technologies, a creative technology company in Salem, Tamil Nadu, India. Our video editing and post-production work brings footage, sound and motion together to tell stories with clarity and intention. Explore our work Start a project Studio visual study. THE STUDIO From footage to a finished story. We focus on the space between recording and the final screen. From creator content and brand videos to motion graphics and color grading, our work is about shaping the message, finding the right pace and refining the details that make a video feel complete. We work with creators, brands and agencies looking for thoughtful post-production support, with the scope shaped around each project. Explore our services WHAT WE BELIEVE Make good work. Build lasting trust. Our goal is to become a dependable creative partner for people and businesses that value thoughtful storytelling, consistent visual quality and a collaborative way of working. Concept and studio studies are clearly identified in our portfolio. See how we work WHAT GUIDES OUR WORK 01 Clarity first Understand the message and audience before making creative choices. 02 Care in the details Give pacing, composition, sound and visual consistency the attention they deserve. 03 Honest collaboration Set clear expectations, invite feedback and represent our work accurately. Let’s make something worth watching. Tell us what you are working on, what you want to communicate and what a successful video looks like to you. Start a project Explore partnerships",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Every frame has a purpose."
+        },
+        {
+          "tag": "h2",
+          "text": "From footage to a finished story."
+        },
+        {
+          "tag": "h2",
+          "text": "Make good work. Build lasting trust."
+        },
+        {
+          "tag": "h3",
+          "text": "WHAT GUIDES OUR WORK"
+        },
+        {
+          "tag": "h2",
+          "text": "Let’s make something worth watching."
+        }
+      ],
+      "paragraphs": [
+        "We are Atideto Technologies, a creative technology company in Salem, Tamil Nadu, India. Our video editing and post-production work brings footage, sound and motion together to tell stories with clarity and intention.",
+        "We focus on the space between recording and the final screen. From creator content and brand videos to motion graphics and color grading, our work is about shaping the message, finding the right pace and refining the details that make a video feel complete.",
+        "We work with creators, brands and agencies looking for thoughtful post-production support, with the scope shaped around each project.",
+        "Our goal is to become a dependable creative partner for people and businesses that value thoughtful storytelling, consistent visual quality and a collaborative way of working.",
+        "Concept and studio studies are clearly identified in our portfolio. See how we work",
+        "Understand the message and audience before making creative choices.",
+        "Give pacing, composition, sound and visual consistency the attention they deserve.",
+        "Set clear expectations, invite feedback and represent our work accurately.",
+        "Tell us what you are working on, what you want to communicate and what a successful video looks like to you."
+      ],
+      "buttons": [],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 4,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/media/about/about-hero-filmstrip.webp",
+          "alt": "",
+          "widthAttr": "900",
+          "heightAttr": "240",
+          "naturalWidth": 1000,
+          "naturalHeight": 307,
+          "complete": true
+        },
+        {
+          "src": "/media/about/about-hero-frame-main.webp",
+          "alt": "",
+          "widthAttr": "1000",
+          "heightAttr": "720",
+          "naturalWidth": 973,
+          "naturalHeight": 727,
+          "complete": true
+        },
+        {
+          "src": "/media/about/about-hero-frame-portrait.webp",
+          "alt": "",
+          "widthAttr": "560",
+          "heightAttr": "720",
+          "naturalWidth": 540,
+          "naturalHeight": 693,
+          "complete": true
+        },
+        {
+          "src": "/media/about/about-studio-contact-sheet.webp",
+          "alt": "",
+          "widthAttr": "960",
+          "heightAttr": "700",
+          "naturalWidth": 718,
+          "naturalHeight": 532,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 4,
+        "domContentLoadedMs": 41,
+        "loadMs": 43,
+        "fcpMs": 80,
+        "lcpMs": 80,
+        "cls": 0,
+        "resourceCount": 43,
+        "transferKB": 146
+      },
+      "horizontalOverflow": false
+    },
+    "/contact": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": true,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 22242
+      },
+      "lang": "en",
+      "title": "Contact & Project Brief | Atideto Technologies",
+      "description": "Send a video editing brief directly to Atideto Technologies via our validated form, verified email kiranpatil@atideto.in, or +91 8610641610.",
+      "robots": null,
+      "canonical": "https://studio.atideto.in/contact",
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "https://studio.atideto.in/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "https://studio.atideto.in/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Start a project."
+      ],
+      "visibleMainText": "DIRECT CONTACT Start a project. Send a brief or footage link. Studio in Salem, Tamil Nadu, India. kiranpatil@atideto.in +91 8610641610 Official Portal: atideto.in/client-connect Leave blank Name * Business Email * Editing Service (optional) Not sure yet / Multiple Reels & Short-Form Editing YouTube & Long-Form Editing Product & E-commerce Videos Social Media Advertisements Corporate Video Editing Podcast & Content Repurposing Motion Graphics & Visual Effects AI-Powered Video Production Short Film Editing Working Arrangement (optional) Not sure yet / Let's discuss Project-based editing Ongoing editing partnership Campaign & bulk editing White-label post-production Company / Channel Reference / Footage URL Project Brief * Send Project Brief Handled under our Privacy Notice.",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Start a project."
+        }
+      ],
+      "paragraphs": [
+        "Send a brief or footage link. Studio in Salem, Tamil Nadu, India."
+      ],
+      "buttons": [
+        "Send Project Brief"
+      ],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 1,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 10,
+        "domContentLoadedMs": 40,
+        "loadMs": 41,
+        "fcpMs": 44,
+        "lcpMs": 44,
+        "cls": 0,
+        "resourceCount": 41,
+        "transferKB": 18
+      },
+      "horizontalOverflow": false
+    },
+    "/privacy": {
+      "status": 200,
+      "headers": {
+        "contentType": "text/html; charset=utf-8",
+        "cacheControl": "s-maxage=31536000",
+        "xContentTypeOptions": null,
+        "referrerPolicy": null,
+        "xFrameOptions": null,
+        "xRobotsTag": null
+      },
+      "ssrChecks": {
+        "ssrHasH1": true,
+        "ssrHasCanonical": false,
+        "ssrHasJsonLd": false,
+        "rawHtmlBytes": 16752
+      },
+      "lang": "en",
+      "title": "Privacy Notice | Atideto Technologies",
+      "description": "How Atideto Technologies handles client enquiry briefs and reference URLs.",
+      "robots": null,
+      "canonical": null,
+      "og": {
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Commercial video editing, short-form retention cuts, color grading, and motion post-production studio portfolio.",
+        "url": null,
+        "type": "website",
+        "siteName": "Atideto Technologies",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "twitter": {
+        "card": "summary_large_image",
+        "title": "Atideto Technologies — Cut for Motion",
+        "description": "Video editing & post-production studio portfolio.",
+        "images": [
+          "http://localhost:3000/media/og-share.jpg"
+        ]
+      },
+      "jsonLd": [],
+      "h1Count": 1,
+      "h1Text": [
+        "Privacy Notice"
+      ],
+      "visibleMainText": "PRIVACY & ENQUIRY HANDLING Privacy Notice Operated by Atideto Technologies (Salem, Tamil Nadu, India). No ad trackers or data selling. Brief details are used only to reply to your project enquiry. Preview forms without a webhook open a direct email link to kiranpatil@atideto.in. Questions or removal requests: kiranpatil@atideto.in · +91 8610641610. Return to Contact",
+      "headings": [
+        {
+          "tag": "h1",
+          "text": "Privacy Notice"
+        }
+      ],
+      "paragraphs": [
+        "Operated by Atideto Technologies (Salem, Tamil Nadu, India). No ad trackers or data selling.",
+        "Brief details are used only to reply to your project enquiry. Preview forms without a webhook open a direct email link to kiranpatil@atideto.in.",
+        "Questions or removal requests: kiranpatil@atideto.in · +91 8610641610."
+      ],
+      "buttons": [],
+      "navLinks": [
+        {
+          "text": "Work",
+          "href": "/work"
+        },
+        {
+          "text": "Services",
+          "href": "/services"
+        },
+        {
+          "text": "Workflow",
+          "href": "/workflow"
+        },
+        {
+          "text": "Partnership",
+          "href": "/partnership"
+        },
+        {
+          "text": "About",
+          "href": "/about"
+        },
+        {
+          "text": "Contact",
+          "href": "/contact"
+        }
+      ],
+      "footerText": "Atideto Technologies Video editing, color grading, and motion post-production — Salem, Tamil Nadu, India. PORTFOLIO Work Services Tools & Workflow Partnership About Contact DIRECT CHANNELS kiranpatil@atideto.in +91 8610641610 Client Connect Portal atideto.in © 2026 Atideto Technologies. Concept studio studies clearly labeled. Privacy Policy MOTION: STANDARD",
+      "sections": 1,
+      "imgs": [
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "28",
+          "heightAttr": "26",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        },
+        {
+          "src": "/brand/atideto-emblem.webp",
+          "alt": "",
+          "widthAttr": "26",
+          "heightAttr": "24",
+          "naturalWidth": 192,
+          "naturalHeight": 176,
+          "complete": true
+        }
+      ],
+      "videos": [],
+      "internalLinks": [
+        "/",
+        "/about",
+        "/contact",
+        "/partnership",
+        "/privacy",
+        "/services",
+        "/work",
+        "/workflow"
+      ],
+      "perf": {
+        "ttfbMs": 4,
+        "domContentLoadedMs": 27,
+        "loadMs": 27,
+        "fcpMs": 32,
+        "lcpMs": 32,
+        "cls": 0,
+        "resourceCount": 40,
+        "transferKB": 15
+      },
+      "horizontalOverflow": false
+    }
+  }
+}

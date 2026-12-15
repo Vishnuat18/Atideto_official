@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { Flip } from "gsap/Flip";
 import { STUDIO_PROJECTS, type ServiceSlug } from "@/data/projects";
@@ -14,16 +14,20 @@ gsap.registerPlugin(Flip);
 
 export function WorkCatalogClient() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const gridRef = useRef<HTMLDivElement>(null);
   const flipStateRef = useRef<ReturnType<typeof Flip.getState> | null>(null);
 
-  const urlFilter = searchParams.get("service") || "all";
-  const [activeFilter, setActiveFilter] = useState<string>(urlFilter);
+  const [activeFilter, setActiveFilter] = useState<string>("all");
 
   useEffect(() => {
-    setActiveFilter(urlFilter);
-  }, [urlFilter]);
+    const syncFromLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      setActiveFilter(params.get("service") || "all");
+    };
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
+  }, []);
 
   const filteredProjects = useMemo(() => {
     if (activeFilter === "all") return STUDIO_PROJECTS;
@@ -35,7 +39,7 @@ export function WorkCatalogClient() {
       flipStateRef.current = Flip.getState("[data-catalog-card]");
     }
     setActiveFilter(next);
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(window.location.search);
     if (next === "all") {
       params.delete("service");
     } else {
@@ -163,6 +167,8 @@ export function WorkCatalogClient() {
                   <img
                     src={project.poster}
                     alt={project.posterAlt}
+                    width={project.slug === "cinema-brand-cut" ? 1600 : 1280}
+                    height={project.slug === "cinema-brand-cut" ? 900 : 720}
                     style={{ objectPosition: project.focalPoint }}
                     className={styles.thumbImg}
                   />

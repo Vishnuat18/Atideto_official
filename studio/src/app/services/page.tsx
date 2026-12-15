@@ -3,19 +3,54 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { SERVICE_OFFERINGS } from "@/data/services";
 import styles from "./services.module.css";
+import {
+  buildBreadcrumbJsonLd,
+  buildPageMetadata,
+  buildServicesListJsonLd,
+  buildWebPageJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 
-export const metadata: Metadata = {
+const SERVICES_DESCRIPTION =
+  "Explore nine specialized post-production services from Atideto Technologies: Reels, YouTube, product videos, social ads, corporate films, podcasts, motion VFX, AI-assisted video, and short film editing.";
+
+export const metadata: Metadata = buildPageMetadata({
   title: "Video Editing Services",
-  description:
-    "Explore nine specialized post-production services from Atideto Technologies: Reels, YouTube, product videos, social ads, corporate films, podcasts, motion VFX, AI-assisted video, and short film editing.",
-  alternates: {
-    canonical: "/services",
-  },
-};
+  description: SERVICES_DESCRIPTION,
+  path: "/services",
+  image: "/media/og-share.jpg",
+  imageWidth: 1200,
+  imageHeight: 630,
+  imageAlt: "Atideto Technologies — Video editing services",
+});
 
 export default function ServicesPage() {
+  const pageJsonLd = buildWebPageJsonLd({
+    type: "CollectionPage",
+    path: "/services",
+    name: "Video Editing Services",
+    description: SERVICES_DESCRIPTION,
+  });
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Services", path: "/services" },
+  ]);
+  const listJsonLd = buildServicesListJsonLd();
+
   return (
     <section className={`container ${styles.section}`}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(pageJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(listJsonLd) }}
+      />
       <header className={styles.header}>
         <span className="type-mono" style={{ color: "var(--accent-bright)", display: "block", marginBottom: "8px" }}>
           SERVICES · 01–09

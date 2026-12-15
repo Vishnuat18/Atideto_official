@@ -2,6 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SERVICE_OFFERINGS } from "@/data/services";
 import { ServiceDetailClient } from "@/components/ServiceDetailClient";
+import {
+  buildBreadcrumbJsonLd,
+  buildPageMetadata,
+  buildServiceJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 export function generateStaticParams() {
   return SERVICE_OFFERINGS.map((s) => ({ slug: s.slug }));
@@ -16,18 +22,15 @@ export async function generateMetadata({
   const service = SERVICE_OFFERINGS.find((s) => s.slug === slug);
   if (!service) return { title: "Service Not Found" };
 
-  return {
+  return buildPageMetadata({
     title: service.title,
     description: service.heroDescription,
-    alternates: {
-      canonical: `/services/${service.slug}`,
-    },
-    openGraph: {
-      title: `${service.title} | Atideto Technologies`,
-      description: service.heroDescription,
-      images: [{ url: service.previewImage }],
-    },
-  };
+    path: `/services/${service.slug}`,
+    image: service.previewImage,
+    imageWidth: service.slug === "brand-films" ? 1600 : 1280,
+    imageHeight: service.slug === "brand-films" ? 900 : 720,
+    imageAlt: service.previewAlt,
+  });
 }
 
 export default async function ServiceDetailPage({
@@ -49,5 +52,24 @@ export default async function ServiceDetailPage({
       shortTag: s.shortTag,
     }));
 
-  return <ServiceDetailClient service={service} relatedServices={relatedServices} />;
+  const serviceJsonLd = buildServiceJsonLd(service);
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Services", path: "/services" },
+    { name: service.title, path: `/services/${service.slug}` },
+  ]);
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(serviceJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
+      />
+      <ServiceDetailClient service={service} relatedServices={relatedServices} />
+    </>
+  );
 }

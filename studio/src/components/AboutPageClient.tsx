@@ -169,8 +169,8 @@ export function AboutPageClient() {
                 <img
                   src="/media/about/about-hero-filmstrip.webp"
                   alt=""
-                  width={900}
-                  height={240}
+                  width={1000}
+                  height={307}
                   className={styles.filmstripLayer}
                   data-about-filmstrip
                 />
@@ -179,8 +179,8 @@ export function AboutPageClient() {
                 <img
                   src="/media/about/about-hero-frame-main.webp"
                   alt=""
-                  width={1000}
-                  height={720}
+                  width={973}
+                  height={727}
                   className={styles.mainFrameLayer}
                   data-about-frame-main
                 />
@@ -189,8 +189,8 @@ export function AboutPageClient() {
                 <img
                   src="/media/about/about-hero-frame-portrait.webp"
                   alt=""
-                  width={560}
-                  height={720}
+                  width={540}
+                  height={693}
                   className={styles.portraitFrameLayer}
                   data-about-frame-portrait
                 />
@@ -234,8 +234,8 @@ export function AboutPageClient() {
               <img
                 src="/media/about/about-studio-contact-sheet.webp"
                 alt=""
-                width={960}
-                height={700}
+                width={718}
+                height={532}
                 loading="lazy"
                 className={styles.contactSheetImg}
               />

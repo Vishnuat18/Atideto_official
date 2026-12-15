@@ -184,6 +184,8 @@ export function HeroScreeningRoom() {
                 src={activeBeat.loopVideo}
                 poster={activeIndex === 0 ? "/media/editor-hero-mobile.webp" : activeBeat.image}
                 alt={`Atideto post-production — ${activeBeat.label}`}
+                width={activeIndex === 0 ? 900 : 1280}
+                height={activeIndex === 0 ? 1125 : 720}
                 priorityPoster={true}
                 className={styles.heroImg}
               />
@@ -196,6 +198,8 @@ export function HeroScreeningRoom() {
                 src={activeBeat.loopVideo}
                 poster={activeBeat.image}
                 alt={`Atideto Screening Room — ${activeBeat.label}`}
+                width={activeIndex === 0 ? 1600 : 1280}
+                height={activeIndex === 0 ? 900 : 720}
                 priorityPoster={true}
                 className={styles.heroImg}
               />
