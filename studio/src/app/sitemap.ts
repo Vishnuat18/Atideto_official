@@ -1,9 +1,10 @@
 import type { MetadataRoute } from "next";
 import { STUDIO_PROJECTS } from "@/data/projects";
 import { SERVICE_OFFERINGS } from "@/data/services";
+import { getSiteUrl } from "@/lib/siteUrl";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.atideto.in";
+  const baseUrl = getSiteUrl();
   const staticRoutes = [
     "",
     "/work",
