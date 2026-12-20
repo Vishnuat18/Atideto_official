@@ -2,6 +2,12 @@ const { authenticateWithDb } = require('../authTokens.cjs');
 const { generateReconciliationSnapshot } = require('./reconcile.cjs');
 const { CANONICAL_EXPENSE_CATEGORIES } = require('./money.cjs');
 const repo = require('./repository.cjs');
+const {
+  syncStudentsFeesToRtdb,
+  syncPaymentProjectionToRtdb,
+  markReversedInRtdb,
+  syncAllMysqlFeesToRtdb,
+} = require('./studentFeeSync.cjs');
 
 function getActorPermissions(actor) {
   const roleLower = String(actor?.role || '').toLowerCase();
@@ -81,9 +87,11 @@ async function handleFinanceRoutes(req, res, pool, helpers = {}) {
   // Strictly require an authenticated active company member or admin on ALL finance endpoints
   const isAdminOnlyPath =
     /^\/api\/finance\/students\/[^/]+\/fee$/.test(pathnamePart) ||
+    /^\/api\/finance\/batches\/[^/]+\/fee$/.test(pathnamePart) ||
     /^\/api\/finance\/payments\/[^/]+\/reverse$/.test(pathnamePart) ||
     /^\/api\/finance\/expenses\/[^/]+\/(review|approve|reject)$/.test(pathnamePart) ||
-    pathnamePart === '/api/finance/reconciliation';
+    pathnamePart === '/api/finance/reconciliation' ||
+    pathnamePart === '/api/finance/sync-fees';
 
   const auth = await authenticateWithDb(req, pool, {
     requireAdmin: isAdminOnlyPath,
@@ -198,7 +206,8 @@ async function handleFinanceRoutes(req, res, pool, helpers = {}) {
       }
       const studentId = decodeURIComponent(stuFeeMatch[1]);
       const updated = await repo.updateStudentAssignedFee(pool, studentId, body, actor, ip);
-      respond(200, { success: true, student: updated });
+      const rtdbSync = await syncStudentsFeesToRtdb([updated]);
+      respond(200, { success: true, student: updated, rtdbSync });
       return true;
     }
 
@@ -211,16 +220,26 @@ async function handleFinanceRoutes(req, res, pool, helpers = {}) {
       }
       const batchName = decodeURIComponent(batchFeeMatch[1]);
       const result = await repo.updateBatchAssignedFee(pool, batchName, body, actor, ip);
-      respond(200, { success: true, ...result });
+      const rtdbSync = await syncStudentsFeesToRtdb(result.students || []);
+      respond(200, { success: true, ...result, rtdbSync });
       return true;
     }
 
     // 7. Record student internship payment (Idempotent & Transactional)
     if (pathnamePart === '/api/finance/payments' && method === 'POST') {
       const result = await repo.recordStudentPayment(pool, body, actor, ip);
+      let rtdbSync = { synced: false, skipped: true };
+      if (!result.idempotentReplay && result.student) {
+        const [stuSync] = await Promise.all([
+          syncStudentsFeesToRtdb([result.student]),
+          result.transaction ? syncPaymentProjectionToRtdb(result.transaction) : Promise.resolve(null),
+        ]);
+        rtdbSync = stuSync;
+      }
       respond(result.idempotentReplay ? 200 : 201, {
         success: true,
         ...result,
+        rtdbSync,
       });
       return true;
     }
@@ -237,7 +256,12 @@ async function handleFinanceRoutes(req, res, pool, helpers = {}) {
     if (revTxnMatch && method === 'POST') {
       const txnId = decodeURIComponent(revTxnMatch[1]);
       const result = await repo.reversePaymentTransaction(pool, txnId, body, actor, ip);
-      respond(200, { success: true, ...result });
+      const [stuSync] = await Promise.all([
+        result.student ? syncStudentsFeesToRtdb([result.student]) : Promise.resolve({ synced: true, skipped: true }),
+        markReversedInRtdb(txnId, result.reversalTransaction?.txnId || null),
+        result.reversalTransaction ? syncPaymentProjectionToRtdb(result.reversalTransaction) : Promise.resolve(null),
+      ]);
+      respond(200, { success: true, ...result, rtdbSync: stuSync });
       return true;
     }
 
@@ -384,6 +408,18 @@ async function handleFinanceRoutes(req, res, pool, helpers = {}) {
         includeRtdb: query.includeRtdb === '1' || query.includeRtdb === 'true',
       });
       respond(200, report);
+      return true;
+    }
+
+    // 14. Authoritative MySQL -> RTDB student fee sync (Admin only)
+    if (pathnamePart === '/api/finance/sync-fees' && method === 'POST') {
+      const syncResult = await syncAllMysqlFeesToRtdb(pool, {
+        skipConflicts: body.force !== true,
+      });
+      respond(syncResult.synced ? 200 : 502, {
+        success: Boolean(syncResult.synced),
+        ...syncResult,
+      });
       return true;
     }
 

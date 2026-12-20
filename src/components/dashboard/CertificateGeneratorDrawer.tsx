@@ -72,6 +72,7 @@ import {
 import { 
   AuthenticAttendanceCertificateCanvas 
 } from '@/components/certificates/AuthenticAttendanceCertificateCanvas';
+import { calculateWorkingDays, formatPctLabel } from '@/lib/attendanceWorkingDays';
 import { 
   FullScreenCertificateModal 
 } from '@/components/certificates/FullScreenCertificateModal';
@@ -345,9 +346,22 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   const [department, setDepartment] = useState(
     firstStudent ? formatStudentDepartment(firstStudent) : 'Department of Computer Science and Engineering'
   );
-  const [totalDays, setTotalDays] = useState<number>(initialFields?.totalDays ?? 26);
-  const [presentDays, setPresentDays] = useState<number>(initialFields?.presentDays ?? 26);
-  const [attendancePct, setAttendancePct] = useState<string>(initialFields?.attendancePct || '100%');
+  const initialAutoSchedule = calculateWorkingDays({
+    startDate: firstStudent?.startDate || '2026-09-14',
+    endDate: firstStudent?.endDate || '2026-10-14',
+    duration: firstStudent?.duration || '30 Days',
+    collegeName: firstStudent?.college || 'Mahendra College of Engineering',
+    attendancePct: firstStudent?.attendance ?? 100,
+  });
+  const [totalDays, setTotalDays] = useState<number>(
+    initialFields?.totalDays ?? (initialAutoSchedule.hasValidRange ? initialAutoSchedule.totalWorkingDays : 0)
+  );
+  const [presentDays, setPresentDays] = useState<number>(
+    initialFields?.presentDays ?? (initialAutoSchedule.hasValidRange ? initialAutoSchedule.presentDays : 0)
+  );
+  const [attendancePct, setAttendancePct] = useState<string>(
+    initialFields?.attendancePct || (initialAutoSchedule.hasValidRange ? initialAutoSchedule.attendancePctLabel : '100%')
+  );
   const [attendanceCertId, setAttendanceCertId] = useState<string>(
     initialFields?.attendanceCertId || firstStudent?.attendanceCertId || 'ATD-ATT-2026-0001'
   );
@@ -502,13 +516,24 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
     setDepartment(formatStudentDepartment(st));
     setSalutation(fields.salutation);
 
-    const rawCalDays = st.startDate && st.endDate ? computeDaysBetweenDates(st.startDate, st.endDate) : 30;
-    const workDays = rawCalDays === 30 ? 26 : Math.max(1, Math.round(rawCalDays * (26 / 30)));
+    const effectiveEndDate = st.endDate || '';
     const attPctVal = st.attendance !== undefined ? Number(st.attendance) : 100;
-    const attDays = Math.min(workDays, Math.round(workDays * (attPctVal / 100)));
-    setTotalDays(workDays);
-    setPresentDays(attDays);
-    setAttendancePct(`${attPctVal}%`);
+    const workCalc = calculateWorkingDays({
+      startDate: sDate,
+      endDate: effectiveEndDate || null,
+      duration: resolvedDuration,
+      collegeName: st.college,
+      attendancePct: attPctVal,
+    });
+    if (workCalc.hasValidRange) {
+      setTotalDays(workCalc.totalWorkingDays);
+      setPresentDays(workCalc.presentDays);
+      setAttendancePct(workCalc.attendancePctLabel);
+    } else {
+      setTotalDays(0);
+      setPresentDays(0);
+      setAttendancePct(`${attPctVal}%`);
+    }
   };
 
   // Generate Stable Deterministic QR Code URL (Never changes across regenerations for the same student)
@@ -551,9 +576,16 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
       setEndDate('2026-10-14');
       setDuration('30 Days');
       setIssueDate('2026-10-14');
-      setTotalDays(30);
-      setPresentDays(28);
-      setAttendancePct('93.3%');
+      const cohortCalc = calculateWorkingDays({
+        startDate: '2026-09-14',
+        endDate: '2026-10-14',
+        duration: '30 Days',
+        collegeName: 'Mahendra College of Engineering',
+        attendancePct: 100,
+      });
+      setTotalDays(cohortCalc.totalWorkingDays);
+      setPresentDays(cohortCalc.presentDays);
+      setAttendancePct(cohortCalc.attendancePctLabel);
       toast.info(`Switched to Batch Cohort Mode (${studentsList.length} Students)`);
       return;
     }
@@ -664,6 +696,35 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
     };
   })();
 
+  const attendanceSchedule = calculateWorkingDays({
+    startDate,
+    endDate,
+    duration,
+    collegeName,
+    attendancePct,
+  });
+
+  const applyWorkingDaysFromSchedule = (
+    nextStart: string,
+    nextEnd: string,
+    nextDuration: string,
+    nextCollege: string,
+    nextPctInput: string = attendancePct
+  ) => {
+    const calc = calculateWorkingDays({
+      startDate: nextStart,
+      endDate: nextEnd,
+      duration: nextDuration,
+      collegeName: nextCollege,
+      attendancePct: nextPctInput,
+    });
+    if (calc.hasValidRange) {
+      setTotalDays(calc.totalWorkingDays);
+      setPresentDays(calc.presentDays);
+      setAttendancePct(calc.attendancePctLabel);
+    }
+  };
+
   const buildCurrentStudentUpdates = (): Partial<StudentCohortRecord> => {
     const parsedPct = parseFloat(attendancePct);
     return {
@@ -684,6 +745,9 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
       attendanceCertId,
       email: studentEmail,
       phone: studentPhone,
+      totalWorkingDays: totalDays,
+      presentDays,
+      holidayCalendar: attendanceSchedule.calendarType,
       ...(!isNaN(parsedPct) ? { attendance: parsedPct } : {})
     };
   };
@@ -826,6 +890,9 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
       attendanceCertId,
       email: studentEmail,
       phone: studentPhone,
+      totalWorkingDays: totalDays,
+      presentDays,
+      holidayCalendar: attendanceSchedule.calendarType,
       ...(!isNaN(parsedPct) ? { attendance: parsedPct } : {}),
       status: 'active',
       certGenerated: true,
@@ -1484,7 +1551,11 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                 <input
                   type="text"
                   value={collegeName}
-                  onChange={(e) => setCollegeName(e.target.value)}
+                  onChange={(e) => {
+                    const nextCollege = e.target.value;
+                    setCollegeName(nextCollege);
+                    applyWorkingDaysFromSchedule(startDate, endDate, duration, nextCollege);
+                  }}
                   className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600"
                 />
               </div>
@@ -1591,15 +1662,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                         const newStart = e.target.value;
                         setStartDate(newStart);
                         if (newStart && endDate) {
-                          const days = computeDaysBetweenDates(newStart, endDate);
-                          const workDays = days === 30 ? 26 : Math.max(1, Math.round(days * (26 / 30)));
-                          const currentPct = parseFloat(attendancePct);
-                          const pctRatio = !isNaN(currentPct) ? Math.min(100, Math.max(0, currentPct)) / 100 : 1;
-                          setTotalDays(workDays);
-                          const newPresent = Math.min(workDays, Math.round(workDays * pctRatio));
-                          setPresentDays(newPresent);
-                          const nextPct = (newPresent / workDays) * 100;
-                          setAttendancePct(`${Number.isInteger(nextPct) ? nextPct : nextPct.toFixed(1)}%`);
+                          applyWorkingDaysFromSchedule(newStart, endDate, duration, collegeName);
                         }
                         if (syncDatesToAllStudents || isBatchAllMode) {
                           bulkUpdateStudentsInRegistry(studentsList.map(s => s.id), {
@@ -1653,15 +1716,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                         const newEnd = e.target.value;
                         setEndDate(newEnd);
                         if (startDate && newEnd) {
-                          const days = computeDaysBetweenDates(startDate, newEnd);
-                          const workDays = days === 30 ? 26 : Math.max(1, Math.round(days * (26 / 30)));
-                          const currentPct = parseFloat(attendancePct);
-                          const pctRatio = !isNaN(currentPct) ? Math.min(100, Math.max(0, currentPct)) / 100 : 1;
-                          setTotalDays(workDays);
-                          const newPresent = Math.min(workDays, Math.round(workDays * pctRatio));
-                          setPresentDays(newPresent);
-                          const nextPct = (newPresent / workDays) * 100;
-                          setAttendancePct(`${Number.isInteger(nextPct) ? nextPct : nextPct.toFixed(1)}%`);
+                          applyWorkingDaysFromSchedule(startDate, newEnd, duration, collegeName);
                         }
                         if (syncDatesToAllStudents || isBatchAllMode) {
                           bulkUpdateStudentsInRegistry(studentsList.map(s => s.id), {
@@ -1811,10 +1866,53 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
             {/* Attendance Certificate Specific Fields */}
             {activeDocMode === 'attendance' && (
               <div className="p-3.5 bg-blue-50/50 rounded-xl border border-blue-200/60 space-y-3">
-                <div className="font-extrabold text-blue-900 text-xs flex items-center gap-1.5">
-                  <CalendarCheck size={14} />
-                  <span>Attendance Certificate Specific Parameters</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-blue-900 text-xs flex items-center gap-1.5">
+                    <CalendarCheck size={14} />
+                    <span>Attendance Certificate Specific Parameters</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => applyWorkingDaysFromSchedule(startDate, endDate, duration, collegeName)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-blue-200 text-[11px] font-bold text-blue-700 hover:bg-blue-100/70 transition cursor-pointer"
+                    title="Recalculate working days excluding Sundays and official holidays"
+                  >
+                    <RotateCcw size={11} />
+                    <span>Recalculate</span>
+                  </button>
                 </div>
+
+                {attendanceSchedule.hasValidRange && (
+                  <div className="rounded-lg bg-white/90 border border-blue-200/70 px-3 py-2 text-[11px] text-slate-700 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold">
+                        {attendanceSchedule.calendarLabel}
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800">
+                        {attendanceSchedule.totalCalendarDays} days &minus; {attendanceSchedule.sundayCount} Sun &minus; {attendanceSchedule.holidayCount} holiday{attendanceSchedule.holidayCount === 1 ? '' : 's'} = <strong className="text-blue-700">{attendanceSchedule.totalWorkingDays} working days</strong>
+                      </span>
+                    </div>
+                    {attendanceSchedule.holidaysExcluded.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {attendanceSchedule.holidaysExcluded.map((h) => (
+                          <span
+                            key={h.date}
+                            className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-medium"
+                          >
+                            {h.date}: {h.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {attendanceSchedule.holidaysOnSunday.length > 0 && (
+                      <div className="text-[10.5px] text-slate-500">
+                        Falls on Sunday (not double-deducted):{' '}
+                        {attendanceSchedule.holidaysOnSunday.map((h) => `${h.date} ${h.name}`).join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700">Academic Department</label>
@@ -1830,30 +1928,33 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                     <label className="font-bold text-slate-700">Total Working Days</label>
                     <input
                       type="number"
+                      min={1}
                       value={totalDays}
                       onChange={(e) => {
-                        const tot = parseInt(e.target.value, 10) || 1;
+                        const tot = Math.max(1, parseInt(e.target.value, 10) || 1);
                         setTotalDays(tot);
-                        const pct = (presentDays / tot) * 100;
-                        setAttendancePct(`${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`);
+                        const clampedPresent = Math.min(tot, Math.max(0, presentDays));
+                        setPresentDays(clampedPresent);
+                        setAttendancePct(formatPctLabel((clampedPresent / tot) * 100));
                       }}
                       className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-blue-600"
-                      placeholder="26"
+                      placeholder="Auto"
                     />
                   </div>
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700">Attended Working Days</label>
                     <input
                       type="number"
+                      min={0}
+                      max={Math.max(0, totalDays)}
                       value={presentDays}
                       onChange={(e) => {
-                        const pres = parseInt(e.target.value, 10) || 0;
+                        const pres = Math.max(0, Math.min(totalDays || 0, parseInt(e.target.value, 10) || 0));
                         setPresentDays(pres);
-                        const pct = (pres / (totalDays || 1)) * 100;
-                        setAttendancePct(`${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`);
+                        setAttendancePct(formatPctLabel(totalDays > 0 ? (pres / totalDays) * 100 : 0));
                       }}
                       className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-blue-600"
-                      placeholder="26"
+                      placeholder="Auto"
                     />
                   </div>
                   <div className="space-y-1">

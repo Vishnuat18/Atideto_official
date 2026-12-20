@@ -10,8 +10,10 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "db:migrate": "node server/migrate.cjs",
+    "db:sync-fees": "node server/finance/syncFeesToRtdb.cjs",
     "test:mail": "node --test server/mail/tests/mail.test.cjs",
-    "test:finance": "node --test server/finance/tests/finance.test.cjs"
+    "test:finance": "node --test server/finance/tests/finance.test.cjs server/finance/tests/studentFeeSync.test.cjs",
+    "test:attendance": "node --test server/tests/attendanceWorkingDays.test.cjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

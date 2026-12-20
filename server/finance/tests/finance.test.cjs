@@ -4,6 +4,8 @@ const { EventEmitter } = require('node:events');
 const path = require('node:path');
 const fs = require('node:fs');
 
+process.env.DISABLE_RTDB_SYNC = 'true';
+
 // Load .env cleanly if present so live DB tests run automatically when configured locally
 const envPath = path.resolve(__dirname, '../../../.env');
 if (fs.existsSync(envPath)) {

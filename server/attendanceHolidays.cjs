@@ -1,0 +1,359 @@
+'use strict';
+
+const holidayData = require('../shared/attendanceHolidays.json');
+
+const MONTH_MAP = {
+  jan: 0, january: 0,
+  feb: 1, february: 1,
+  mar: 2, march: 2,
+  apr: 3, april: 3,
+  may: 4,
+  jun: 5, june: 5,
+  jul: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  oct: 9, october: 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11,
+};
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const TN_PATTERNS = (holidayData.tamilNaduCollegePatterns || []).map(
+  (token) => new RegExp(`(?:^|[^a-z0-9])${escapeRegex(String(token).toLowerCase())}(?:$|[^a-z0-9])`, 'i')
+);
+
+function makeUtcDate(year, monthIndex, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(monthIndex) || !Number.isInteger(day)) return null;
+  if (monthIndex < 0 || monthIndex > 11 || day < 1 || day > 31) return null;
+  const d = new Date(Date.UTC(year, monthIndex, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== monthIndex ||
+    d.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return d;
+}
+
+function formatUtcDateIso(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Parses common internship date strings into a UTC midnight Date without timezone drift.
+ * Supports: YYYY-MM-DD, YYYY/MM/DD, DD-MM-YYYY, DD/MM/YYYY, "25 Oct 2026", "Oct 25, 2026", ISO timestamps.
+ */
+function parseFlexibleDateToUtc(input) {
+  if (!input) return null;
+  if (input instanceof Date) {
+    return makeUtcDate(input.getUTCFullYear(), input.getUTCMonth(), input.getUTCDate());
+  }
+  const raw = String(input).trim();
+  if (!raw) return null;
+
+  // ISO date or ISO datetime: YYYY-MM-DD or YYYY-MM-DDT...
+  const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    return makeUtcDate(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    return makeUtcDate(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1]));
+  }
+
+  // "25 Oct 2026" / "25 October 2026"
+  const dMonYMatch = raw.match(/^(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})$/);
+  if (dMonYMatch) {
+    const mIdx = MONTH_MAP[dMonYMatch[2].toLowerCase()];
+    if (mIdx !== undefined) {
+      return makeUtcDate(Number(dMonYMatch[3]), mIdx, Number(dMonYMatch[1]));
+    }
+  }
+
+  // "Oct 25, 2026" / "October 25 2026"
+  const monDYMatch = raw.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (monDYMatch) {
+    const mIdx = MONTH_MAP[monDYMatch[1].toLowerCase()];
+    if (mIdx !== undefined) {
+      return makeUtcDate(Number(monDYMatch[3]), mIdx, Number(monDYMatch[2]));
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Derives an end date (UTC midnight) from startDate + duration when endDate is missing.
+ */
+function deriveEndDateFromDuration(startUtc, durationStr) {
+  if (!(startUtc instanceof Date)) return null;
+  const raw = String(durationStr || '').toLowerCase().trim();
+  if (!raw) return null;
+
+  const year = startUtc.getUTCFullYear();
+  const month = startUtc.getUTCMonth();
+  const day = startUtc.getUTCDate();
+
+  const monthMatch = raw.match(/(\d+)\s*(?:month|months|mo)\b/);
+  if (monthMatch) {
+    const count = parseInt(monthMatch[1], 10);
+    if (count > 0) {
+      const targetMonthIndex = month + count;
+      const targetYear = year + Math.floor(targetMonthIndex / 12);
+      const targetMonth = ((targetMonthIndex % 12) + 12) % 12;
+      const maxDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+      return makeUtcDate(targetYear, targetMonth, Math.min(day, maxDay));
+    }
+  }
+
+  const weekMatch = raw.match(/(\d+)\s*(?:week|weeks|w)\b/);
+  if (weekMatch) {
+    const count = parseInt(weekMatch[1], 10);
+    if (count > 0) {
+      return new Date(Date.UTC(year, month, day + count * 7 - 1));
+    }
+  }
+
+  const dayMatch = raw.match(/^(\d+)\s*(?:day|days|d)?$/);
+  if (dayMatch) {
+    const count = parseInt(dayMatch[1], 10);
+    if (count > 0) {
+      return new Date(Date.UTC(year, month, day + Math.max(0, count - 1)));
+    }
+  }
+
+  const embeddedDayMatch = raw.match(/(\d+)\s*(?:day|days)\b/);
+  if (embeddedDayMatch) {
+    const count = parseInt(embeddedDayMatch[1], 10);
+    if (count > 0) {
+      return new Date(Date.UTC(year, month, day + Math.max(0, count - 1)));
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Determines whether a college name belongs to Tamil Nadu so Tamil Nadu Govt. / college G.O.
+ * holidays apply (superseding adjacent DoPT lunar dates to prevent double subtraction).
+ */
+function isTamilNaduCollege(collegeName) {
+  const normalized = String(collegeName || '').trim().toLowerCase();
+  if (!normalized) return false;
+  return TN_PATTERNS.some((regex) => regex.test(normalized));
+}
+
+function getHolidaysForYear(year, isTn) {
+  const key = String(year);
+  const bucket = isTn ? holidayData.tamilNadu : holidayData.indiaGazetted;
+  const list = bucket && bucket[key];
+  const map = new Map();
+  let isFallback = false;
+
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      map.set(item.date, item.name);
+    }
+  } else {
+    isFallback = true;
+    const fallbackList = isTn
+      ? holidayData.fixedStatutoryFallback.tamilNadu
+      : holidayData.fixedStatutoryFallback.indiaGazetted;
+    for (const item of fallbackList || []) {
+      map.set(`${year}-${item.md}`, item.name);
+    }
+  }
+
+  return { map, isFallback };
+}
+
+function formatPctNumber(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 10) / 10;
+}
+
+function formatPctLabel(value) {
+  const rounded = formatPctNumber(value);
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`;
+}
+
+/**
+ * Calculates inclusive internship working days between startDate and endDate, excluding:
+ *   1. All Sundays (day of week === 0)
+ *   2. Official Tamil Nadu G.O. holidays (when collegeName matches a Tamil Nadu institution)
+ *      OR official Government of India DoPT Gazetted holidays (otherwise).
+ * Holidays that fall on a Sunday are tracked in `holidaysOnSunday` and never double-deducted.
+ */
+function calculateWorkingDays({
+  startDate,
+  endDate,
+  duration,
+  collegeName,
+  attendancePct,
+  presentDays,
+} = {}) {
+  const isTn = isTamilNaduCollege(collegeName);
+  const calendarType = isTn ? 'TN_GO' : 'IN_DOPT';
+  const calendarLabel = isTn
+    ? 'Tamil Nadu Govt. & College Holidays'
+    : 'Govt. of India Official Holidays';
+
+  const startUtc = parseFlexibleDateToUtc(startDate);
+  let endUtc = parseFlexibleDateToUtc(endDate);
+  let endDateDerived = false;
+
+  if (startUtc && !endUtc) {
+    endUtc = deriveEndDateFromDuration(startUtc, duration);
+    endDateDerived = Boolean(endUtc);
+  }
+
+  if (!startUtc || !endUtc) {
+    return {
+      startDate: startUtc ? formatUtcDateIso(startUtc) : String(startDate || ''),
+      endDate: endUtc ? formatUtcDateIso(endUtc) : String(endDate || ''),
+      endDateDerived,
+      hasValidRange: false,
+      calendarType,
+      calendarLabel,
+      totalCalendarDays: 0,
+      sundayCount: 0,
+      holidayCount: 0,
+      holidaysExcluded: [],
+      holidaysOnSunday: [],
+      unverifiedYears: [],
+      totalWorkingDays: 0,
+      presentDays: 0,
+      attendancePct: 0,
+      attendancePctLabel: '0%',
+    };
+  }
+
+  if (endUtc.getTime() < startUtc.getTime()) {
+    return {
+      startDate: formatUtcDateIso(startUtc),
+      endDate: formatUtcDateIso(endUtc),
+      endDateDerived,
+      hasValidRange: false,
+      calendarType,
+      calendarLabel,
+      totalCalendarDays: 0,
+      sundayCount: 0,
+      holidayCount: 0,
+      holidaysExcluded: [],
+      holidaysOnSunday: [],
+      unverifiedYears: [],
+      totalWorkingDays: 0,
+      presentDays: 0,
+      attendancePct: 0,
+      attendancePctLabel: '0%',
+    };
+  }
+
+  const startYear = startUtc.getUTCFullYear();
+  const endYear = endUtc.getUTCFullYear();
+  const combinedHolidays = new Map();
+  const unverifiedYears = [];
+
+  for (let y = startYear; y <= endYear; y += 1) {
+    const { map, isFallback } = getHolidaysForYear(y, isTn);
+    if (isFallback) unverifiedYears.push(y);
+    for (const [dateStr, name] of map.entries()) {
+      combinedHolidays.set(dateStr, name);
+    }
+  }
+
+  let totalCalendarDays = 0;
+  let sundayCount = 0;
+  let totalWorkingDays = 0;
+  const holidaysExcluded = [];
+  const holidaysOnSunday = [];
+
+  const cursor = new Date(startUtc.getTime());
+  while (cursor.getTime() <= endUtc.getTime()) {
+    totalCalendarDays += 1;
+    const iso = formatUtcDateIso(cursor);
+    const dayOfWeek = cursor.getUTCDay();
+    const holidayName = combinedHolidays.get(iso);
+
+    if (dayOfWeek === 0) {
+      sundayCount += 1;
+      if (holidayName) {
+        holidaysOnSunday.push({ date: iso, name: holidayName });
+      }
+    } else if (holidayName) {
+      holidaysExcluded.push({ date: iso, name: holidayName });
+    } else {
+      totalWorkingDays += 1;
+    }
+
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  let computedPresentDays = 0;
+  let computedPct = 0;
+
+  if (totalWorkingDays > 0) {
+    const parsedPct =
+      attendancePct !== undefined && attendancePct !== null && String(attendancePct).trim() !== ''
+        ? parseFloat(String(attendancePct).replace('%', ''))
+        : NaN;
+
+    if (Number.isFinite(parsedPct)) {
+      const clampedPct = Math.min(100, Math.max(0, parsedPct));
+      computedPresentDays = Math.min(
+        totalWorkingDays,
+        Math.max(0, Math.round((totalWorkingDays * clampedPct) / 100))
+      );
+      computedPct = formatPctNumber((computedPresentDays / totalWorkingDays) * 100);
+    } else if (
+      presentDays !== undefined &&
+      presentDays !== null &&
+      Number.isFinite(Number(presentDays))
+    ) {
+      computedPresentDays = Math.min(totalWorkingDays, Math.max(0, Math.round(Number(presentDays))));
+      computedPct = formatPctNumber((computedPresentDays / totalWorkingDays) * 100);
+    } else {
+      computedPresentDays = totalWorkingDays;
+      computedPct = 100;
+    }
+  }
+
+  return {
+    startDate: formatUtcDateIso(startUtc),
+    endDate: formatUtcDateIso(endUtc),
+    endDateDerived,
+    hasValidRange: true,
+    calendarType,
+    calendarLabel,
+    totalCalendarDays,
+    sundayCount,
+    holidayCount: holidaysExcluded.length,
+    holidaysExcluded,
+    holidaysOnSunday,
+    unverifiedYears,
+    totalWorkingDays,
+    presentDays: computedPresentDays,
+    attendancePct: computedPct,
+    attendancePctLabel: formatPctLabel(computedPct),
+  };
+}
+
+module.exports = {
+  holidayData,
+  parseFlexibleDateToUtc,
+  formatUtcDateIso,
+  deriveEndDateFromDuration,
+  isTamilNaduCollege,
+  getHolidaysForYear,
+  calculateWorkingDays,
+};

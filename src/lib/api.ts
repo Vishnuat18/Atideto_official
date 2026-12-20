@@ -437,6 +437,9 @@ function mergeSqlAndCloudStudents(
         certId: existing.certId || cs.certId || '',
         offerNo: existing.offerNo || cs.offerNo || '',
         attendanceCertId: existing.attendanceCertId || cs.attendanceCertId || '',
+        totalWorkingDays: existing.totalWorkingDays ?? cs.totalWorkingDays,
+        presentDays: existing.presentDays ?? cs.presentDays,
+        holidayCalendar: existing.holidayCalendar || cs.holidayCalendar,
         assignedFeePaise: existing.assignedFeePaise,
         paidAmountPaise: existing.paidAmountPaise,
         legacyOpeningPaidPaise: existing.legacyOpeningPaidPaise,
@@ -493,6 +496,15 @@ export async function getStudentsFromDb(): Promise<StudentCohortRecord[]> {
               r.attendance !== undefined && r.attendance !== null
                 ? Number(r.attendance)
                 : cachedRec?.attendance ?? 100,
+            totalWorkingDays:
+              r.total_working_days !== undefined && r.total_working_days !== null
+                ? Number(r.total_working_days)
+                : cachedRec?.totalWorkingDays,
+            presentDays:
+              r.present_days !== undefined && r.present_days !== null
+                ? Number(r.present_days)
+                : cachedRec?.presentDays,
+            holidayCalendar: r.holiday_calendar || cachedRec?.holidayCalendar,
             score: Number(r.score) || 95,
             feePaid: r.fee_paid,
             feeTotal: r.fee_total,
@@ -590,7 +602,7 @@ export async function createStudentInDb(studentData: any) {
     course: cleanDomain,
     domain: cleanDomain,
     startDate: studentData.startDate || '2026-10-25',
-    endDate: studentData.endDate || '2027-01-25',
+    endDate: studentData.endDate || '',
     duration: studentData.duration || '3 Months',
     issueDate: studentData.issueDate || studentData.endDate || studentData.startDate || '2026-10-25',
     createdAt: studentData.createdAt || new Date().toISOString()
@@ -639,15 +651,35 @@ export async function syncStudentToSqlApi(studentData: Partial<StudentCohortReco
   return { success: false };
 }
 
+const PROTECTED_FEE_FIELDS = [
+  'feePaid',
+  'feeTotal',
+  'paymentStatus',
+  'assignedFeePaise',
+  'paidAmountPaise',
+  'legacyOpeningPaidPaise',
+  'feeWaived',
+  'feeVersion',
+] as const;
+
+function stripProtectedFeeFields<T extends Record<string, any>>(payload: T): Partial<T> {
+  const copy: Record<string, any> = { ...(payload || {}) };
+  for (const field of PROTECTED_FEE_FIELDS) {
+    delete copy[field];
+  }
+  return copy as Partial<T>;
+}
+
 export async function updateStudentInDb(studentId: string, updates: any) {
-  await saveCloudStudent(studentId, updates);
-  updateStudentInRegistry(studentId, updates);
+  const safeUpdates = stripProtectedFeeFields(updates);
+  await saveCloudStudent(studentId, safeUpdates);
+  updateStudentInRegistry(studentId, safeUpdates);
 
   try {
     const res = await fetch(`${API_BASE}/students/${encodeURIComponent(studentId)}`, {
       method: 'PUT',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(updates)
+      body: JSON.stringify(safeUpdates)
     });
     if (res.ok) {
       return await res.json();
@@ -656,7 +688,7 @@ export async function updateStudentInDb(studentId: string, updates: any) {
     console.warn('REST updateStudent error:', err);
   }
 
-  return { success: true, updated: updates };
+  return { success: true, updated: safeUpdates };
 }
 
 export async function updateStudentsBulkInDb(
@@ -667,14 +699,15 @@ export async function updateStudentsBulkInDb(
     return { success: true, students: getStoredStudents(), count: 0 };
   }
 
-  const nextStudents = bulkUpdateStudentsInRegistry(studentIds, updates as any);
+  const safeUpdates = stripProtectedFeeFields(updates);
+  const nextStudents = bulkUpdateStudentsInRegistry(studentIds, safeUpdates as any);
   await saveCloudStudents(nextStudents).catch(() => false);
 
   try {
     await fetch(`${API_BASE}/students/bulk`, {
       method: 'PUT',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ studentIds, updates })
+      body: JSON.stringify({ studentIds, updates: safeUpdates })
     });
   } catch (err) {
     console.warn('REST bulk update students notice:', err);

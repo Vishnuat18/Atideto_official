@@ -1,4 +1,5 @@
 import { getAuthHeaders, getAuthToken, parseAuthTokenPayload } from './authToken';
+import { saveFinalizedPayment, updateStudentInRegistry } from './certificateStore';
 
 export function getFinanceActorScope(): string {
   const payload = parseAuthTokenPayload(getAuthToken());
@@ -13,6 +14,72 @@ export function broadcastFinanceMutation(source: string): void {
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * Mirrors server-confirmed authoritative student fee fields immediately into
+ * browser localStorage (`atideto_cohort_students_v2` & `atideto_finalized_payments`)
+ * and notifies ERP screens listening for payment/student updates.
+ */
+export function applyAuthoritativeStudentFeesLocally(
+  students: Array<StudentFinanceLedgerDto | null | undefined>
+): void {
+  const valid = students.filter((s): s is StudentFinanceLedgerDto => Boolean(s && s.studentId));
+  if (valid.length === 0) return;
+
+  for (const s of valid) {
+    const feeTotal = s.feeWaived
+      ? 'Fee Waived'
+      : s.assignedFeeFormatted || 'To Be Decided by Admin';
+    const feePaid = s.paidAmountFormatted || '₹0';
+    const feePatch = {
+      email: s.email || undefined,
+      feeTotal,
+      feePaid,
+      assignedFeePaise: s.assignedFeePaise,
+      paidAmountPaise: s.paidAmountPaise,
+      legacyOpeningPaidPaise: s.legacyOpeningPaidPaise,
+      feeWaived: s.feeWaived,
+      feeVersion: s.feeVersion,
+      paymentStatus: s.paymentStatus,
+    };
+    updateStudentInRegistry(s.studentId, feePatch);
+    saveFinalizedPayment(s.studentId, {
+      feePaid,
+      feeTotal,
+      paymentStatus: s.paymentStatus,
+    });
+    if (s.email) {
+      saveFinalizedPayment(s.email, {
+        feePaid,
+        feeTotal,
+        paymentStatus: s.paymentStatus,
+      });
+    }
+  }
+
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('atideto_payment_update'));
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function syncFeesToCloudApi(force = false) {
+  return financeFetch<{
+    success: boolean;
+    synced: boolean;
+    matched: number;
+    updated: number;
+    unchanged: number;
+    missingIds: string[];
+    conflicts: any[];
+  }>('/finance/sync-fees', {
+    method: 'POST',
+    body: JSON.stringify({ force }),
+  });
 }
 
 const API_BASE = ((import.meta.env?.VITE_API_BASE_URL as string) || (import.meta.env?.VITE_API_URL as string) || '/api').replace(/\/+$/, '');
@@ -387,13 +454,14 @@ export async function updateStudentAssignedFeeApi(
     expectedVersion?: number;
   }
 ) {
-  const res = await financeFetch<{ success: boolean; student: StudentFinanceLedgerDto }>(
+  const res = await financeFetch<{ success: boolean; student: StudentFinanceLedgerDto; rtdbSync?: any }>(
     `/finance/students/${encodeURIComponent(studentId)}/fee`,
     {
       method: 'PUT',
       body: JSON.stringify(payload),
     }
   );
+  applyAuthoritativeStudentFeesLocally([res.student]);
   broadcastFinanceMutation('fee_updated');
   return res;
 }
@@ -415,10 +483,12 @@ export async function updateBatchAssignedFeeApi(
     updatedCount: number;
     skippedWaivedCount: number;
     students: StudentFinanceLedgerDto[];
+    rtdbSync?: any;
   }>(`/finance/batches/${encodeURIComponent(batchName)}/fee`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
+  applyAuthoritativeStudentFeesLocally(res.students || []);
   broadcastFinanceMutation('batch_fee_updated');
   return res;
 }
@@ -441,6 +511,7 @@ export async function recordStudentPaymentApi(payload: {
     idempotentReplay: boolean;
     transaction: PaymentTransactionDto;
     student: StudentFinanceLedgerDto;
+    rtdbSync?: any;
   }>('/finance/payments', {
     method: 'POST',
     body: JSON.stringify({
@@ -448,6 +519,7 @@ export async function recordStudentPaymentApi(payload: {
       idempotencyKey: payload.idempotencyKey || generateIdempotencyKey('pay'),
     }),
   });
+  applyAuthoritativeStudentFeesLocally([res.student]);
   broadcastFinanceMutation('payment_recorded');
   return res;
 }
@@ -461,10 +533,14 @@ export async function reversePaymentApi(
     reversedTxnId: string;
     reversalTransaction: PaymentTransactionDto;
     student: StudentFinanceLedgerDto | null;
+    rtdbSync?: any;
   }>(`/finance/payments/${encodeURIComponent(txnId)}/reverse`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  if (res.student) {
+    applyAuthoritativeStudentFeesLocally([res.student]);
+  }
   broadcastFinanceMutation('payment_reversed');
   return res;
 }

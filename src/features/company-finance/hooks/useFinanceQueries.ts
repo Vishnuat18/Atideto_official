@@ -295,7 +295,7 @@ export function useUpdateAssignedFeeMutation() {
 }
 
 export function useUpdateBatchFeeMutation() {
-  const queryClient = useQueryClient();
+  const { invalidateAfterPaymentOrFee } = useFinanceInvalidator();
   return useMutation({
     mutationFn: ({
       batchName,
@@ -305,7 +305,7 @@ export function useUpdateBatchFeeMutation() {
       payload: Parameters<typeof updateBatchAssignedFeeApi>[1];
     }) => updateBatchAssignedFeeApi(batchName, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: FINANCE_QUERY_KEYS.all });
+      invalidateAfterPaymentOrFee();
     },
   });
 }

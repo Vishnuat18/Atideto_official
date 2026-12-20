@@ -51,6 +51,7 @@ import atidetoWordmark from '@/assets/atideto/atideto.png';
 import atidetoLogo from '@/assets/atideto/email-logo.png';
 import { toast } from 'sonner';
 import { getStudentsFromDb, subscribeToCloudSync } from '@/lib/api';
+import { calculateWorkingDays } from '@/lib/attendanceWorkingDays';
 import { preloadCertificateAssets } from '@/lib/certificateAssets';
 import { 
   getStoredStudents, 
@@ -2162,28 +2163,37 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                           />
                         )}
 
-                        {studentSelectedDoc === 'attendance' && (
-                          <AuthenticAttendanceCertificateCanvas
-                            containerRef={studentAttendanceRef}
-                            data={{
-                              studentName: studentProfile?.name || 'SURESH KUMAR D',
-                              collegeName: studentProfile?.college || 'Mahendra College of Engineering',
-                              department: studentProfile?.degree || 'B.Tech Information Technology',
-                              registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
-                              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-                              duration: studentProfile?.duration || '30 Days',
-                              startDate: studentProfile?.startDate || '2026-09-14',
-                              endDate: studentProfile?.endDate || '2026-10-14',
-                              totalDays: 26,
-                              totalWorkingDays: 26,
-                              presentDays: 26,
-                              attendancePct: '100%',
-                              certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
-                              issueDate: studentProfile?.issueDate || '2026-10-14'
-                            }}
-                            scale={certEffScale}
-                          />
-                        )}
+                        {studentSelectedDoc === 'attendance' && (() => {
+                          const attCalc = calculateWorkingDays({
+                            startDate: studentProfile?.startDate || '2026-09-14',
+                            endDate: studentProfile?.endDate,
+                            duration: studentProfile?.duration || '30 Days',
+                            collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+                            attendancePct: studentProfile?.attendance ?? 100,
+                          });
+                          return (
+                            <AuthenticAttendanceCertificateCanvas
+                              containerRef={studentAttendanceRef}
+                              data={{
+                                studentName: studentProfile?.name || 'SURESH KUMAR D',
+                                collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+                                department: studentProfile?.degree || 'B.Tech Information Technology',
+                                registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
+                                domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+                                duration: studentProfile?.duration || '30 Days',
+                                startDate: studentProfile?.startDate || '2026-09-14',
+                                endDate: studentProfile?.endDate || attCalc.endDate || '2026-10-14',
+                                totalDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
+                                totalWorkingDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
+                                presentDays: attCalc.hasValidRange ? attCalc.presentDays : (studentProfile?.presentDays ?? 0),
+                                attendancePct: attCalc.hasValidRange ? attCalc.attendancePctLabel : `${studentProfile?.attendance ?? 100}%`,
+                                certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
+                                issueDate: studentProfile?.issueDate || '2026-10-14'
+                              }}
+                              scale={certEffScale}
+                            />
+                          );
+                        })()}
                       </Suspense>
                     </div>
                   </div>
@@ -3135,22 +3145,31 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
               salutation: 'Mr.',
               mode: 'Offline'
             }}
-            attendanceData={{
-              studentName: studentProfile?.name || 'SURESH KUMAR D',
-              collegeName: studentProfile?.college || 'Mahendra College of Engineering',
-              department: studentProfile?.degree || 'B.Tech Information Technology',
-              registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
-              domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
-              duration: studentProfile?.duration || '30 Days',
-              startDate: studentProfile?.startDate || '2026-09-14',
-              endDate: studentProfile?.endDate || '2026-10-14',
-              totalDays: 26,
-              totalWorkingDays: 26,
-              presentDays: 26,
-              attendancePct: '100%',
-              certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
-              issueDate: studentProfile?.issueDate || '2026-10-14'
-            }}
+            attendanceData={(() => {
+              const attCalc = calculateWorkingDays({
+                startDate: studentProfile?.startDate || '2026-09-14',
+                endDate: studentProfile?.endDate,
+                duration: studentProfile?.duration || '30 Days',
+                collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+                attendancePct: studentProfile?.attendance ?? 100,
+              });
+              return {
+                studentName: studentProfile?.name || 'SURESH KUMAR D',
+                collegeName: studentProfile?.college || 'Mahendra College of Engineering',
+                department: studentProfile?.degree || 'B.Tech Information Technology',
+                registerNo: studentProfile?.registerNumber || studentProfile?.id || studentProfile?.studentId || '621523205106',
+                domain: studentProfile?.domain || 'FULL STACK WEB DEVELOPMENT',
+                duration: studentProfile?.duration || '30 Days',
+                startDate: studentProfile?.startDate || '2026-09-14',
+                endDate: studentProfile?.endDate || attCalc.endDate || '2026-10-14',
+                totalDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
+                totalWorkingDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
+                presentDays: attCalc.hasValidRange ? attCalc.presentDays : (studentProfile?.presentDays ?? 0),
+                attendancePct: attCalc.hasValidRange ? attCalc.attendancePctLabel : `${studentProfile?.attendance ?? 100}%`,
+                certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
+                issueDate: studentProfile?.issueDate || '2026-10-14'
+              };
+            })()}
           />
         </Suspense>
       )}

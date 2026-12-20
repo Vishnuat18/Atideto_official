@@ -19,9 +19,9 @@ async function generateReconciliationSnapshot(pool, options = {}) {
   ).replace(/\/+$/, '');
 
   const [studentRows] = await pool.query(
-    `SELECT student_id, college, batch, fee_paid, fee_total, payment_status,
+    `SELECT student_id, email, college, batch, fee_paid, fee_total, payment_status,
             assigned_fee_paise, paid_amount_paise, legacy_opening_paid_paise,
-            fee_waived, fee_backfilled
+            fee_waived, fee_version, fee_backfilled
      FROM students`
   );
 
@@ -143,26 +143,66 @@ async function generateReconciliationSnapshot(pool, options = {}) {
           ? live.payments.filter(Boolean)
           : Object.values(live.payments || {});
 
-        const sqlIds = new Set(studentRows.map((r) => String(r.student_id)));
-        const rtdbIds = new Set(rtdbStudents.map((r) => String(r.id || r.studentId || '')));
+        const sqlById = new Map(studentRows.map((r) => [String(r.student_id).trim().toLowerCase(), r]));
+        const sqlByEmail = new Map();
+        for (const r of studentRows) {
+          const em = String(r.email || '').trim().toLowerCase();
+          if (em) {
+            if (!sqlByEmail.has(em)) sqlByEmail.set(em, []);
+            sqlByEmail.get(em).push(r);
+          }
+        }
+        const rtdbById = new Set(
+          rtdbStudents.map((r) => String(r.studentId || r.id || '').trim().toLowerCase()).filter(Boolean)
+        );
+        const rtdbEmails = new Set(
+          rtdbStudents.map((r) => String(r.email || '').trim().toLowerCase()).filter(Boolean)
+        );
         let onlyInSql = 0;
         let onlyInRtdb = 0;
         let overlap = 0;
         let feeMismatchCount = 0;
 
-        for (const id of sqlIds) {
-          if (!rtdbIds.has(id)) onlyInSql += 1;
+        for (const s of studentRows) {
+          const sid = String(s.student_id || '').trim().toLowerCase();
+          const em = String(s.email || '').trim().toLowerCase();
+          if (!rtdbById.has(sid) && (!em || !rtdbEmails.has(em))) onlyInSql += 1;
         }
         for (const r of rtdbStudents) {
-          const id = String(r.id || r.studentId || '');
-          if (!sqlIds.has(id)) {
+          const id = String(r.studentId || r.id || '').trim().toLowerCase();
+          const em = String(r.email || '').trim().toLowerCase();
+          const emailHits = em ? sqlByEmail.get(em) || [] : [];
+          const sqlMatch = sqlById.get(id) || (emailHits.length === 1 ? emailHits[0] : null);
+          if (!sqlMatch) {
             onlyInRtdb += 1;
             continue;
           }
           overlap += 1;
-          const sqlMatch = studentRows.find((s) => String(s.student_id) === id);
-          const rtdbPaid = parseOptionalRupeesToPaise(r.feePaid) || 0;
-          if (sqlMatch && Number(sqlMatch.paid_amount_paise || 0) !== rtdbPaid) {
+          const rtdbPaid =
+            r.paidAmountPaise !== undefined && r.paidAmountPaise !== null
+              ? Number(r.paidAmountPaise)
+              : parseOptionalRupeesToPaise(r.feePaid) || 0;
+          const rtdbAssigned =
+            r.assignedFeePaise !== undefined
+              ? r.assignedFeePaise
+              : parseOptionalRupeesToPaise(r.feeTotal);
+          const sqlAssigned =
+            sqlMatch.assigned_fee_paise !== null && sqlMatch.assigned_fee_paise !== undefined
+              ? Number(sqlMatch.assigned_fee_paise)
+              : null;
+          const sqlWaived = Boolean(sqlMatch.fee_waived);
+          const rtdbWaived = Boolean(r.feeWaived);
+          const derivedStatus = derivePaymentStatus({
+            assignedFeePaise: sqlAssigned,
+            paidAmountPaise: Number(sqlMatch.paid_amount_paise || 0),
+            feeWaived: sqlWaived,
+          });
+          if (
+            Number(sqlMatch.paid_amount_paise || 0) !== rtdbPaid ||
+            sqlAssigned !== rtdbAssigned ||
+            sqlWaived !== rtdbWaived ||
+            String(r.paymentStatus || '') !== derivedStatus
+          ) {
             feeMismatchCount += 1;
           }
         }

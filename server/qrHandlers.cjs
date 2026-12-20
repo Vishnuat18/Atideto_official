@@ -8,6 +8,8 @@ const {
   formatIstDate,
 } = require('./finance/money.cjs');
 const { withTransaction } = require('./finance/repository.cjs');
+const { syncStudentsFeesToRtdb } = require('./finance/studentFeeSync.cjs');
+const { calculateWorkingDays } = require('./attendanceHolidays.cjs');
 
 function mapCampaignRow(r) {
   const amountPaise =
@@ -209,6 +211,7 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
         let importedCount = 0;
         let updatedProfileCount = 0;
         let preservedFinancialsCount = 0;
+        const affectedStudentIds = [];
 
         for (const sub of toProcess) {
           const emailLower = String(sub.email || '').toLowerCase().trim();
@@ -242,6 +245,19 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
               preservedFinancialsCount += 1;
             }
 
+            const effStartDate = sub.start_date || st.start_date || formatIstDate();
+            const effEndDate = sub.end_date || st.end_date || null;
+            const effCollege = sub.college_name || st.college || '';
+            const effDuration = sub.duration || st.internship_duration || '3 Months';
+            const effAttendance = Number(sub.attendance_pct ?? st.attendance ?? 100);
+            const subWorkCalc = calculateWorkingDays({
+              startDate: effStartDate,
+              endDate: effEndDate,
+              duration: effDuration,
+              collegeName: effCollege,
+              attendancePct: effAttendance,
+            });
+
             await conn.query(
               `UPDATE students
                SET name = ?,
@@ -259,6 +275,9 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
                    end_date = COALESCE(NULLIF(?, ''), end_date),
                    internship_duration = COALESCE(NULLIF(?, ''), internship_duration),
                    attendance = ?,
+                   total_working_days = ?,
+                   present_days = ?,
+                   holiday_calendar = ?,
                    qr_campaign_id = COALESCE(qr_campaign_id, ?),
                    assigned_fee_paise = CASE
                      WHEN assigned_fee_paise IS NULL AND fee_waived = 0 THEN ?
@@ -288,7 +307,10 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
                 sub.start_date,
                 sub.end_date,
                 sub.duration,
-                Number(sub.attendance_pct ?? 100),
+                effAttendance,
+                subWorkCalc.hasValidRange ? subWorkCalc.totalWorkingDays : null,
+                subWorkCalc.hasValidRange ? subWorkCalc.presentDays : null,
+                subWorkCalc.calendarType,
                 campaignId,
                 campaignFeePaise,
                 campaignFeePaise,
@@ -302,6 +324,7 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
               `UPDATE qr_submissions SET imported = 1, student_id = ? WHERE id = ?`,
               [st.student_id, sub.id]
             );
+            affectedStudentIds.push(st.student_id);
             updatedProfileCount += 1;
           } else {
             const newStudentId =
@@ -321,16 +344,24 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
                 ? 'To Be Decided by Admin'
                 : formatPaiseToInr(campaignFeePaise);
 
+            const insertWorkCalc = calculateWorkingDays({
+              startDate: sub.start_date || formatIstDate(),
+              endDate: sub.end_date || null,
+              duration: sub.duration || '3 Months',
+              collegeName: sub.college_name,
+              attendancePct: Number(sub.attendance_pct ?? 100),
+            });
+
             await conn.query(
               `INSERT INTO students (
                 student_id, register_number, name, email, phone, college, degree, department,
                 grad_year, academic_batch, gender, course, domain, mode, start_date, end_date,
                 batch, qr_campaign_id, status, internship_status, internship_duration, mentor,
-                attendance, score, enrolled_date, fee_paid, fee_total, assigned_fee_paise,
+                attendance, total_working_days, present_days, holiday_calendar, score, enrolled_date, fee_paid, fee_total, assigned_fee_paise,
                 paid_amount_paise, legacy_opening_paid_paise, fee_waived, fee_version,
                 fee_backfilled, payment_status, cert_id, offer_no, attendance_cert_id,
                 issue_date, cert_generated, sent_to_administration
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'Active Industrial Track', ?, 'Karthik Ramanathan (AI & Web Lead)', ?, 95, ?, '₹0', ?, ?, 0, 0, 0, 1, 1, ?, ?, ?, ?, ?, 0, 1)`,
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'Active Industrial Track', ?, 'Karthik Ramanathan (AI & Web Lead)', ?, ?, ?, ?, 95, ?, '₹0', ?, ?, 0, 0, 0, 1, 1, ?, ?, ?, ?, ?, 0, 1)`,
               [
                 newStudentId,
                 sub.register_no || null,
@@ -352,6 +383,9 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
                 campaignId,
                 sub.duration || '3 Months',
                 Number(sub.attendance_pct ?? 100),
+                insertWorkCalc.hasValidRange ? insertWorkCalc.totalWorkingDays : null,
+                insertWorkCalc.hasValidRange ? insertWorkCalc.presentDays : null,
+                insertWorkCalc.calendarType,
                 formatIstDate(sub.submitted_at || new Date()),
                 feeTotalLabel,
                 campaignFeePaise,
@@ -367,6 +401,7 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
               `UPDATE qr_submissions SET imported = 1, student_id = ?, offer_no = ? WHERE id = ?`,
               [newStudentId, offerNo, sub.id]
             );
+            affectedStudentIds.push(newStudentId);
             importedCount += 1;
           }
         }
@@ -377,10 +412,25 @@ async function handleQrRoutes(req, res, pathname, method, { sendJson, parseBody,
           importedCount,
           updatedProfileCount,
           preservedFinancialsCount,
+          affectedStudentIds,
         };
       });
 
-      sendJson(res, 200, { success: true, ...summary });
+      let rtdbSync = { synced: true, updated: 0 };
+      if (summary.affectedStudentIds.length > 0) {
+        const uniqueIds = Array.from(new Set(summary.affectedStudentIds));
+        const placeholders = uniqueIds.map(() => '?').join(', ');
+        const [syncedRows] = await pool.query(
+          `SELECT student_id, email, fee_total, fee_paid, assigned_fee_paise,
+                  paid_amount_paise, legacy_opening_paid_paise, fee_waived, fee_version, payment_status
+           FROM students WHERE student_id IN (${placeholders})`,
+          uniqueIds
+        );
+        rtdbSync = await syncStudentsFeesToRtdb(syncedRows);
+      }
+
+      const { affectedStudentIds: _omit, ...publicSummary } = summary;
+      sendJson(res, 200, { success: true, ...publicSummary, rtdbSync });
       return true;
     }
 

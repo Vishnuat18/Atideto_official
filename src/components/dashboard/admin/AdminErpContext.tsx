@@ -37,6 +37,7 @@ import {
   fetchServiceRevenueApi,
   generateIdempotencyKey,
   recordStudentPaymentApi,
+  syncFeesToCloudApi,
   updateBatchAssignedFeeApi,
   updateStudentAssignedFeeApi,
 } from '@/lib/financeApi';
@@ -2050,9 +2051,21 @@ export function AdminErpProvider({
         /* ignore */
       }
 
-      await Promise.allSettled([
-        saveCloudStudents(students),
-      ]);
+      // Never push stale whole-array React fee state over authoritative RTDB/MySQL balances.
+      // When authenticated, reconcile authoritative MySQL fees into RTDB and refresh locally.
+      if (hasAuthToken()) {
+        await syncFeesToCloudApi(false).catch(() => null);
+        const refreshed = await getStudentsFromDb().catch(() => null);
+        if (Array.isArray(refreshed) && refreshed.length > 0) {
+          const merged = deduplicateAndMergeStudents(refreshed);
+          setStudents(merged);
+          saveStoredStudents(merged, true);
+        }
+      } else {
+        await Promise.allSettled([
+          saveCloudStudents(students),
+        ]);
+      }
 
       window.dispatchEvent(new Event('atideto_payment_update'));
       window.dispatchEvent(new CustomEvent('atideto-students-updated', { detail: students }));

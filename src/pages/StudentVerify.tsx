@@ -51,6 +51,7 @@ import {
   getVerificationUrl 
 } from '@/lib/certificateStore';
 import { verifyCertificateFromDb } from '@/lib/api';
+import { calculateWorkingDays } from '@/lib/attendanceWorkingDays';
 import { toast } from 'sonner';
 
 // Assets
@@ -684,8 +685,23 @@ export default function StudentVerify() {
 
   const attendanceData: AuthenticAttendanceData | undefined = certificateData
     ? (() => {
-        const totalWorkingDays = 26;
-        const attendancePct = Number(certificateData.attendance) || 0;
+        const rawAttendance = Number(certificateData.attendance);
+        const workCalc = calculateWorkingDays({
+          startDate: certificateData.startDate,
+          endDate: certificateData.endDate || null,
+          duration: certificateData.duration,
+          collegeName: certificateData.college,
+          attendancePct: Number.isFinite(rawAttendance) && rawAttendance > 0 ? rawAttendance : 100,
+        });
+        const totalWorkingDays = workCalc.hasValidRange
+          ? workCalc.totalWorkingDays
+          : Number(certificateData.totalWorkingDays || 0);
+        const presentDays = workCalc.hasValidRange
+          ? workCalc.presentDays
+          : Number(certificateData.presentDays || 0);
+        const attendancePct = workCalc.hasValidRange
+          ? workCalc.attendancePctLabel
+          : `${Number.isFinite(rawAttendance) ? rawAttendance : 0}%`;
         return {
           studentName: certificateData.name,
           collegeName: certificateData.college,
@@ -694,13 +710,13 @@ export default function StudentVerify() {
           domain: certificateData.domain || certificateData.course,
           duration: certificateData.duration,
           startDate: certificateData.startDate,
-          endDate: certificateData.endDate || certificateData.startDate,
+          endDate: certificateData.endDate || workCalc.endDate || certificateData.startDate,
           totalDays: totalWorkingDays,
           totalWorkingDays,
-          presentDays: Math.round((totalWorkingDays * attendancePct) / 100),
+          presentDays,
           attendancePct,
           certId: certificateData.attendanceCertId || certificateData.certId,
-          issueDate: certificateData.attendanceCertificateDate || certificateData.issueDate || certificateData.endDate || certificateData.startDate
+          issueDate: certificateData.attendanceCertificateDate || certificateData.issueDate || certificateData.endDate || workCalc.endDate || certificateData.startDate
         };
       })()
     : undefined;

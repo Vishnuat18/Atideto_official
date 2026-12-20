@@ -42,7 +42,36 @@ const { hashPassword, isHashedPassword, verifyPassword, verifyFirebaseIdToken } 
 const { handleMailRoutes } = require('./mail/router.cjs');
 const { startMailWorker, dispatchMail } = require('./mail/sender.cjs');
 const { handleFinanceRoutes } = require('./finance/router.cjs');
+const { syncStudentsFeesToRtdb, syncAllMysqlFeesToRtdb } = require('./finance/studentFeeSync.cjs');
 const { handleQrRoutes } = require('./qrHandlers.cjs');
+const { calculateWorkingDays } = require('./attendanceHolidays.cjs');
+
+async function recomputeStudentsWorkingDays(p, studentIds) {
+  if (!Array.isArray(studentIds) || studentIds.length === 0) return;
+  const placeholders = studentIds.map(() => '?').join(', ');
+  const [rows] = await p.query(
+    `SELECT student_id, college, start_date, end_date, internship_duration, attendance
+     FROM students
+     WHERE student_id IN (${placeholders}) OR CAST(id AS CHAR) IN (${placeholders})`,
+    [...studentIds, ...studentIds]
+  );
+  for (const r of rows) {
+    const calc = calculateWorkingDays({
+      startDate: r.start_date,
+      endDate: r.end_date,
+      duration: r.internship_duration,
+      collegeName: r.college,
+      attendancePct: r.attendance,
+    });
+    if (!calc.hasValidRange) continue;
+    await p.query(
+      `UPDATE students
+       SET total_working_days = ?, present_days = ?, holiday_calendar = ?
+       WHERE student_id = ?`,
+      [calc.totalWorkingDays, calc.presentDays, calc.calendarType, r.student_id]
+    );
+  }
+}
 const { syncCloudToMysql } = require('./syncCloudToMysql.cjs');
 const {
   parseOptionalRupeesToPaise,
@@ -1241,8 +1270,9 @@ async function handleVerify(req, res, customPath) {
     try {
       const p = getPool();
       const [rows] = await p.query(
-        `SELECT student_id, register_number, name, college, degree, grad_year,
+        `SELECT student_id, register_number, name, college, degree, department, grad_year,
                 course, domain, project, start_date, end_date, internship_duration,
+                attendance, total_working_days, present_days, holiday_calendar,
                 status, internship_status, mentor, cert_id, offer_no,
                 attendance_cert_id, issue_date, created_at, cert_hold, tools, area
          FROM students
@@ -1262,6 +1292,24 @@ async function handleVerify(req, res, customPath) {
           if (r.area) parsedArea = typeof r.area === 'string' ? JSON.parse(r.area) : r.area;
         } catch {}
 
+        const workCalc = calculateWorkingDays({
+          startDate: r.start_date,
+          endDate: r.end_date,
+          duration: r.internship_duration,
+          collegeName: r.college,
+          attendancePct: r.attendance,
+        });
+        const resolvedEndDate = r.end_date || workCalc.endDate || r.issue_date || null;
+        const resolvedTotalWorkingDays = workCalc.hasValidRange
+          ? workCalc.totalWorkingDays
+          : (r.total_working_days ?? null);
+        const resolvedPresentDays = workCalc.hasValidRange
+          ? workCalc.presentDays
+          : (r.present_days ?? null);
+        const resolvedAttendancePct = workCalc.hasValidRange
+          ? workCalc.attendancePct
+          : (r.attendance !== null && r.attendance !== undefined ? Number(r.attendance) : 0);
+
         return sendJson(res, 200, {
           success: true,
           verified: true,
@@ -1273,13 +1321,19 @@ async function handleVerify(req, res, customPath) {
             name: r.name,
             college: r.college,
             degree: r.degree,
+            department: r.department || null,
             gradYear: r.grad_year,
             course: r.course || r.domain,
             domain: r.domain || r.course,
             project: r.project || null,
             startDate: r.start_date || '2026-10-25',
-            endDate: r.end_date || r.issue_date || '2027-01-25',
+            endDate: resolvedEndDate || '2027-01-25',
             duration: r.internship_duration || '3 Months',
+            attendance: resolvedAttendancePct,
+            totalWorkingDays: resolvedTotalWorkingDays,
+            presentDays: resolvedPresentDays,
+            holidayCalendar: workCalc.calendarType,
+            holidayCalendarLabel: workCalc.calendarLabel,
             status: r.status,
             internshipStatus: r.internship_status || 'Active Industrial Track',
             mentor: r.mentor || 'Karthik Ramanathan (AI & Web Lead)',
@@ -1287,7 +1341,7 @@ async function handleVerify(req, res, customPath) {
             offerNo: r.offer_no,
             attendanceCertId: r.attendance_cert_id,
             joiningDate: r.start_date,
-            completionDate: r.end_date || r.issue_date,
+            completionDate: resolvedEndDate || r.issue_date,
             issueDate: r.issue_date || '2026-10-25',
             registeredAt: r.created_at,
             certHold: !!r.cert_hold,
@@ -1299,11 +1353,17 @@ async function handleVerify(req, res, customPath) {
             studentName: r.name,
             college: r.college,
             degree: r.degree,
+            department: r.department || null,
             domain: r.domain || r.course,
             startDate: r.start_date || '2026-10-25',
-            endDate: r.end_date || r.issue_date || '2027-01-25',
+            endDate: resolvedEndDate || '2027-01-25',
             issueDate: r.issue_date || '2026-10-25',
             duration: r.internship_duration || '3 Months',
+            attendance: resolvedAttendancePct,
+            totalWorkingDays: resolvedTotalWorkingDays,
+            presentDays: resolvedPresentDays,
+            holidayCalendar: workCalc.calendarType,
+            holidayCalendarLabel: workCalc.calendarLabel,
             grade: 'A+',
             certHold: !!r.cert_hold,
             verifyUrl: `https://atideto.in/verify?id=${encodeURIComponent(r.cert_id || r.student_id)}`
@@ -1318,6 +1378,13 @@ async function handleVerify(req, res, customPath) {
       );
       if (Array.isArray(certs) && certs.length > 0) {
         const c = certs[0];
+        const certCalc = calculateWorkingDays({
+          startDate: c.start_date || c.issue_date,
+          endDate: c.end_date || null,
+          duration: c.duration,
+          collegeName: c.college,
+          attendancePct: 100,
+        });
         return sendJson(res, 200, {
           success: true,
           verified: true,
@@ -1326,15 +1393,31 @@ async function handleVerify(req, res, customPath) {
             id: c.cert_id,
             studentId: c.cert_id,
             name: c.student_name,
+            college: c.college,
+            degree: c.degree,
             domain: c.domain,
+            startDate: c.start_date || certCalc.startDate || c.issue_date,
+            endDate: c.end_date || certCalc.endDate || c.issue_date,
+            duration: c.duration,
+            attendance: certCalc.hasValidRange ? certCalc.attendancePct : 100,
+            totalWorkingDays: c.total_working_days ?? (certCalc.hasValidRange ? certCalc.totalWorkingDays : null),
+            presentDays: c.present_days ?? (certCalc.hasValidRange ? certCalc.presentDays : null),
+            holidayCalendar: c.holiday_calendar || certCalc.calendarType,
             certId: c.cert_id
           },
           certificate: {
             certId: c.cert_id,
             studentName: c.student_name,
+            college: c.college,
+            degree: c.degree,
             domain: c.domain,
+            startDate: c.start_date || certCalc.startDate || c.issue_date,
+            endDate: c.end_date || certCalc.endDate || c.issue_date,
             issueDate: c.issue_date,
             duration: c.duration,
+            totalWorkingDays: c.total_working_days ?? (certCalc.hasValidRange ? certCalc.totalWorkingDays : null),
+            presentDays: c.present_days ?? (certCalc.hasValidRange ? certCalc.presentDays : null),
+            holidayCalendar: c.holiday_calendar || certCalc.calendarType,
             grade: c.grade,
             verifyUrl: c.verify_url
           }
@@ -1515,16 +1598,25 @@ async function handleRegistrationsPost(req, res) {
       normCol ||
       'Unassigned Batch';
 
+    const regWorkCalc = calculateWorkingDays({
+      startDate: startDateVal,
+      endDate: endDateVal,
+      duration: durationVal,
+      collegeName: normCol,
+      attendancePct: Number.isFinite(attendanceVal) ? attendanceVal : 100,
+    });
+
     if (!hasExistingStudent) {
       await p.query(
         `INSERT INTO students (
           student_id, register_number, name, email, phone, college, degree, department,
           grad_year, academic_batch, gender, course, domain, mode, start_date, end_date, batch,
-          qr_campaign_id, status, internship_status, internship_duration, mentor, attendance, score,
+          qr_campaign_id, status, internship_status, internship_duration, mentor, attendance,
+          total_working_days, present_days, holiday_calendar, score,
           enrolled_date, fee_paid, fee_total, assigned_fee_paise, paid_amount_paise,
           legacy_opening_paid_paise, fee_waived, fee_version, fee_backfilled, payment_status,
           cert_id, offer_no, attendance_cert_id, issue_date, cert_generated, sent_to_administration, tools, area
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           resolvedStudentId,
           d.registerNo || d.registerNumber || null,
@@ -1549,6 +1641,9 @@ async function handleRegistrationsPost(req, res) {
           durationVal,
           'Karthik Ramanathan (AI & Web Lead)',
           Number.isFinite(attendanceVal) ? attendanceVal : 100,
+          regWorkCalc.hasValidRange ? regWorkCalc.totalWorkingDays : null,
+          regWorkCalc.hasValidRange ? regWorkCalc.presentDays : null,
+          regWorkCalc.calendarType,
           95,
           enrolledDateVal,
           feePaidVal,
@@ -1576,6 +1671,7 @@ async function handleRegistrationsPost(req, res) {
              batch = COALESCE(NULLIF(?, ''), batch),
              course = ?, domain = ?, start_date = ?, end_date = ?,
              internship_duration = ?, issue_date = ?,
+             total_working_days = ?, present_days = ?, holiday_calendar = ?,
              qr_campaign_id = COALESCE(qr_campaign_id, ?),
              assigned_fee_paise = CASE WHEN assigned_fee_paise IS NULL AND fee_waived = 0 THEN ? ELSE assigned_fee_paise END,
              fee_total = CASE WHEN assigned_fee_paise IS NULL AND fee_waived = 0 AND ? IS NOT NULL THEN ? ELSE fee_total END
@@ -1595,6 +1691,9 @@ async function handleRegistrationsPost(req, res) {
           endDateVal,
           durationVal,
           issueDateVal,
+          regWorkCalc.hasValidRange ? regWorkCalc.totalWorkingDays : null,
+          regWorkCalc.hasValidRange ? regWorkCalc.presentDays : null,
+          regWorkCalc.calendarType,
           qrId,
           assignedFeePaise,
           assignedFeePaise,
@@ -1661,6 +1760,19 @@ async function handleRegistrationsPost(req, res) {
         [uid, cleanName, cleanEmail, 'student', 'sql']
       );
       userRecord = { uid, name: cleanName, email: cleanEmail, role: 'student', provider: 'sql' };
+    }
+
+    // Best-effort fee mirror to Firebase RTDB when a campaign fee is assigned or updated
+    if (resolvedStudentId && (assignedFeePaise !== null || isAdminCaller)) {
+      const [feeRows] = await p.query(
+        `SELECT student_id, email, fee_total, fee_paid, assigned_fee_paise,
+                paid_amount_paise, legacy_opening_paid_paise, fee_waived, fee_version, payment_status
+         FROM students WHERE student_id = ? LIMIT 1`,
+        [resolvedStudentId]
+      );
+      if (Array.isArray(feeRows) && feeRows.length > 0) {
+        await syncStudentsFeesToRtdb(feeRows);
+      }
     }
 
     return sendJson(res, 200, {
@@ -1783,6 +1895,18 @@ async function handleStudentsPost(req, res) {
       feeWaived: Boolean(d.feeWaived),
     });
 
+    const startDateInput = d.startDate || '2026-10-25';
+    const durationInput = d.duration || d.internshipDuration || '3 Months';
+    const attendanceInput = d.attendance !== undefined ? Number(d.attendance) : 100;
+    const workCalc = calculateWorkingDays({
+      startDate: startDateInput,
+      endDate: d.endDate || null,
+      duration: durationInput,
+      collegeName: normCol,
+      attendancePct: attendanceInput,
+    });
+    const endDateInput = d.endDate || (workCalc.hasValidRange ? workCalc.endDate : null);
+
     // Note: ON DUPLICATE KEY UPDATE intentionally leaves assigned_fee_paise, paid_amount_paise,
     // fee_paid, fee_total, payment_status, fee_waived untouched so sync/profile updates
     // NEVER clobber recorded transactions!
@@ -1791,11 +1915,11 @@ async function handleStudentsPost(req, res) {
         student_id, register_number, name, email, phone, college, degree, department,
         grad_year, academic_batch, gender, course, domain, mode, start_date, end_date,
         batch, qr_campaign_id, status, internship_status, internship_duration, mentor,
-        attendance, score, enrolled_date, fee_paid, fee_total, assigned_fee_paise,
+        attendance, total_working_days, present_days, holiday_calendar, score, enrolled_date, fee_paid, fee_total, assigned_fee_paise,
         paid_amount_paise, legacy_opening_paid_paise, fee_waived, fee_version, fee_backfilled,
         payment_status, cert_id, offer_no, attendance_cert_id, issue_date, cert_generated,
         sent_to_administration, tools, area, cert_hold
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '₹0', ?, ?, 0, 0, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '₹0', ?, ?, 0, 0, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         register_number=COALESCE(VALUES(register_number), register_number),
         name=VALUES(name), email=VALUES(email), phone=VALUES(phone),
@@ -1805,7 +1929,11 @@ async function handleStudentsPost(req, res) {
         mode=COALESCE(VALUES(mode), mode), start_date=VALUES(start_date), end_date=VALUES(end_date),
         status=VALUES(status), internship_status=VALUES(internship_status),
         internship_duration=VALUES(internship_duration), mentor=VALUES(mentor),
-        attendance=VALUES(attendance), score=VALUES(score),
+        attendance=VALUES(attendance),
+        total_working_days=VALUES(total_working_days),
+        present_days=VALUES(present_days),
+        holiday_calendar=VALUES(holiday_calendar),
+        score=VALUES(score),
         cert_id=VALUES(cert_id), offer_no=VALUES(offer_no),
         attendance_cert_id=VALUES(attendance_cert_id), issue_date=VALUES(issue_date),
         cert_generated=VALUES(cert_generated), sent_to_administration=VALUES(sent_to_administration),
@@ -1825,15 +1953,22 @@ async function handleStudentsPost(req, res) {
         normDomain,
         normDomain,
         d.mode || 'Industrial Hybrid',
-        d.startDate || '2026-10-25',
-        d.endDate || '2027-01-25',
+        startDateInput,
+        endDateInput,
         d.batch || '2026-MEC',
         d.qrCampaignId || null,
         d.status || 'Active',
         d.internshipStatus || 'Active Industrial Track',
-        d.duration || d.internshipDuration || '3 Months',
+        durationInput,
         d.mentor || 'Karthik Ramanathan (AI & Web Lead)',
-        d.attendance !== undefined ? Number(d.attendance) : 100,
+        attendanceInput,
+        d.totalWorkingDays !== undefined && Number(d.totalWorkingDays) > 0
+          ? Math.round(Number(d.totalWorkingDays))
+          : (workCalc.hasValidRange ? workCalc.totalWorkingDays : null),
+        d.presentDays !== undefined && Number(d.presentDays) >= 0
+          ? Math.round(Number(d.presentDays))
+          : (workCalc.hasValidRange ? workCalc.presentDays : null),
+        workCalc.calendarType,
         d.score !== undefined ? Number(d.score) : 95,
         d.enrolledDate || formatIstDate(),
         feeTotalLabel,
@@ -1843,7 +1978,7 @@ async function handleStudentsPost(req, res) {
         certId,
         offerNo,
         attendanceCertId,
-        d.issueDate || d.endDate || d.startDate || '2026-10-25',
+        d.issueDate || endDateInput || startDateInput || '2026-10-25',
         d.certGenerated ? 1 : 0,
         d.sentToAdministration !== undefined ? (d.sentToAdministration ? 1 : 0) : 1,
         JSON.stringify(d.tools || ['React', 'Node.js', 'Express', 'MongoDB']),
@@ -1918,6 +2053,18 @@ function buildStudentUpdateClauses(d) {
   }
   if (d.mentor !== undefined) { setClauses.push('mentor = ?'); params.push(d.mentor); }
   if (d.attendance !== undefined) { setClauses.push('attendance = ?'); params.push(Number(d.attendance) || 0); }
+  if (d.totalWorkingDays !== undefined && Number(d.totalWorkingDays) > 0) {
+    setClauses.push('total_working_days = ?');
+    params.push(Math.round(Number(d.totalWorkingDays)));
+  }
+  if (d.presentDays !== undefined && Number(d.presentDays) >= 0) {
+    setClauses.push('present_days = ?');
+    params.push(Math.round(Number(d.presentDays)));
+  }
+  if (d.holidayCalendar !== undefined && d.holidayCalendar) {
+    setClauses.push('holiday_calendar = ?');
+    params.push(String(d.holidayCalendar).slice(0, 50));
+  }
   if (d.score !== undefined) { setClauses.push('score = ?'); params.push(Number(d.score) || 0); }
   // Intentionally ignore direct non-transactional overwrites of fee_paid / fee_total / payment_status:
   // financial state must be modified exclusively through /api/finance/* transactional endpoints.
@@ -1951,6 +2098,17 @@ async function handleStudentsPut(req, res, studentId) {
       params
     );
 
+    const scheduleChanged =
+      d.startDate !== undefined ||
+      d.endDate !== undefined ||
+      d.college !== undefined ||
+      d.duration !== undefined ||
+      d.internshipDuration !== undefined ||
+      d.attendance !== undefined;
+    if (scheduleChanged && d.totalWorkingDays === undefined && d.presentDays === undefined) {
+      await recomputeStudentsWorkingDays(p, [studentId]);
+    }
+
     return sendJson(res, 200, { success: true, studentId, message: 'Student updated successfully' });
   } catch (err) {
     console.error('[SERVER] Student update error:', err);
@@ -1981,6 +2139,18 @@ async function handleStudentsBulkPut(req, res) {
       `UPDATE students SET ${setClauses.join(', ')} WHERE student_id IN (${placeholders}) OR CAST(id AS CHAR) IN (${placeholders})`,
       [...params, ...ids, ...ids]
     );
+
+    const bulkUpdates = d.updates || {};
+    const bulkScheduleChanged =
+      bulkUpdates.startDate !== undefined ||
+      bulkUpdates.endDate !== undefined ||
+      bulkUpdates.college !== undefined ||
+      bulkUpdates.duration !== undefined ||
+      bulkUpdates.internshipDuration !== undefined ||
+      bulkUpdates.attendance !== undefined;
+    if (bulkScheduleChanged && bulkUpdates.totalWorkingDays === undefined && bulkUpdates.presentDays === undefined) {
+      await recomputeStudentsWorkingDays(p, ids);
+    }
 
     return sendJson(res, 200, {
       success: true,
@@ -2392,18 +2562,43 @@ async function handleCertificatesPost(req, res) {
   try {
     const d = await parseBody(req);
     const certId = d.certId || d.cert_id || generateUniqueId('ATD-INT-2026');
+    const collegeVal = String(d.college || '').trim();
+    const issueDateVal = d.issueDate || d.issue_date || '2026-10-25';
+    const durationVal = d.duration || '3 Months';
+    const certCalc = calculateWorkingDays({
+      startDate: d.startDate || d.start_date || issueDateVal,
+      endDate: d.endDate || d.end_date || null,
+      duration: durationVal,
+      collegeName: collegeVal,
+      attendancePct: d.attendance !== undefined ? Number(d.attendance) : 100,
+    });
     await p.query(
-      `INSERT INTO certificates (cert_id, student_name, college, degree, domain, issue_date, duration, grade, verify_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE student_name=VALUES(student_name), college=VALUES(college), domain=VALUES(domain), issue_date=VALUES(issue_date)`,
+      `INSERT INTO certificates (cert_id, student_name, college, degree, domain, issue_date, start_date, end_date, duration, total_working_days, present_days, holiday_calendar, grade, verify_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         student_name=VALUES(student_name),
+         college=VALUES(college),
+         domain=VALUES(domain),
+         issue_date=VALUES(issue_date),
+         start_date=VALUES(start_date),
+         end_date=VALUES(end_date),
+         duration=VALUES(duration),
+         total_working_days=VALUES(total_working_days),
+         present_days=VALUES(present_days),
+         holiday_calendar=VALUES(holiday_calendar)`,
       [
         certId,
         d.studentName || d.student_name || '',
-        String(d.college || '').trim(),
+        collegeVal,
         d.degree || 'B.Tech Information Technology',
         String(d.domain || '').trim(),
-        d.issueDate || d.issue_date || '2026-10-25',
-        d.duration || '3 Months',
+        issueDateVal,
+        certCalc.hasValidRange ? certCalc.startDate : (d.startDate || d.start_date || null),
+        certCalc.hasValidRange ? certCalc.endDate : (d.endDate || d.end_date || null),
+        durationVal,
+        certCalc.hasValidRange ? certCalc.totalWorkingDays : null,
+        certCalc.hasValidRange ? certCalc.presentDays : null,
+        certCalc.calendarType,
         d.grade || 'A+',
         d.verifyUrl || d.verify_url || `https://atideto.in/verify/${certId}`
       ]
@@ -2500,13 +2695,14 @@ async function appHandler(req, res) {
     return await handleQrRoutes(req, res, pathname, method, { sendJson, parseBody, getPool });
   }
 
-  // Non-destructive Cloud RTDB -> MySQL pull endpoint (Admin only)
+  // Non-destructive Cloud RTDB -> MySQL pull endpoint + authoritative MySQL -> RTDB fee mirror (Admin only)
   if (pathname === '/api/sync/cloud-pull' && method === 'POST') {
     const p = getPool();
     const auth = await authenticateWithDb(req, p, { requireAdmin: true });
     if (!auth.ok) return sendJson(res, auth.status, { success: false, error: auth.error });
     const result = await syncCloudToMysql(p, { force: true });
-    return sendJson(res, result.success === false ? 500 : 200, result);
+    const feeSync = result.success === false ? null : await syncAllMysqlFeesToRtdb(p, { skipConflicts: true });
+    return sendJson(res, result.success === false ? 500 : 200, { ...result, feeSync });
   }
 
   if (pathname.startsWith('/api/mail')) {

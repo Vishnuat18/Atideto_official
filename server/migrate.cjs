@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const mysql = require('mysql2/promise');
+const { calculateWorkingDays } = require('./attendanceHolidays.cjs');
 
 const envPath = path.resolve(__dirname, '../.env');
 if (fs.existsSync(envPath)) {
@@ -98,6 +99,9 @@ async function applyColumnAndBackfillUpgrades(connection, database) {
     ['attendance_certificate_date', 'VARCHAR(50) NULL'],
     ['project_completion_status', 'VARCHAR(50) NULL'],
     ['project_completion_date', 'VARCHAR(50) NULL'],
+    ['total_working_days', 'INT NULL AFTER `attendance`'],
+    ['present_days', 'INT NULL AFTER `total_working_days`'],
+    ['holiday_calendar', 'VARCHAR(50) NULL AFTER `present_days`'],
   ];
 
   for (const [col, ddl] of studentColumns) {
@@ -105,6 +109,18 @@ async function applyColumnAndBackfillUpgrades(connection, database) {
   }
   await ensureIndex(connection, database, 'students', 'idx_students_qr_campaign', '`qr_campaign_id`');
   await ensureIndex(connection, database, 'students', 'idx_students_payment_status', '`payment_status`');
+
+  // 1b. Attendance working-day metadata on certificates (non-destructive)
+  const certColumns = [
+    ['start_date', 'VARCHAR(50) NULL AFTER `issue_date`'],
+    ['end_date', 'VARCHAR(50) NULL AFTER `start_date`'],
+    ['total_working_days', 'INT NULL AFTER `duration`'],
+    ['present_days', 'INT NULL AFTER `total_working_days`'],
+    ['holiday_calendar', 'VARCHAR(50) NULL AFTER `present_days`'],
+  ];
+  for (const [col, ddl] of certColumns) {
+    await ensureColumn(connection, database, 'certificates', col, ddl);
+  }
 
   // 2. Company Member identity links on staff & users
   await ensureColumn(connection, database, 'staff', 'user_uid', 'VARCHAR(128) NULL AFTER `emp_id`');
@@ -246,6 +262,96 @@ async function applyColumnAndBackfillUpgrades(connection, database) {
       ]
     );
   }
+
+  // 6. Recalculate & backfill attendance working days for all students (Sundays + official holidays)
+  // Never modifies start_date, end_date, attendance percentage, or any financial column.
+  const [allStudents] = await connection.query(
+    `SELECT student_id, college, start_date, end_date, internship_duration, attendance,
+            total_working_days, present_days, holiday_calendar
+     FROM students`
+  );
+  let studentsAttendanceUpdated = 0;
+  for (const st of allStudents) {
+    const calc = calculateWorkingDays({
+      startDate: st.start_date,
+      endDate: st.end_date,
+      duration: st.internship_duration,
+      collegeName: st.college,
+      attendancePct: st.attendance,
+    });
+    if (!calc.hasValidRange) continue;
+    if (
+      st.total_working_days !== calc.totalWorkingDays ||
+      st.present_days !== calc.presentDays ||
+      st.holiday_calendar !== calc.calendarType
+    ) {
+      await connection.query(
+        `UPDATE students
+         SET total_working_days = ?, present_days = ?, holiday_calendar = ?
+         WHERE student_id = ?`,
+        [calc.totalWorkingDays, calc.presentDays, calc.calendarType, st.student_id]
+      );
+      studentsAttendanceUpdated += 1;
+    }
+  }
+  console.log(`[DB-MIGRATE] Attendance working days synced for ${studentsAttendanceUpdated}/${allStudents.length} student(s).`);
+
+  // 7. Backfill certificates working days from linked student row (preferring non-null end_date)
+  const [allCerts] = await connection.query(
+    `SELECT id, cert_id, college, issue_date, duration,
+            start_date, end_date, total_working_days, present_days, holiday_calendar
+     FROM certificates`
+  );
+  let certsAttendanceUpdated = 0;
+  for (const cert of allCerts) {
+    const [matched] = await connection.query(
+      `SELECT college, start_date, end_date, internship_duration, attendance
+       FROM students
+       WHERE cert_id = ?
+       ORDER BY (end_date IS NOT NULL AND TRIM(end_date) <> '') DESC, id ASC
+       LIMIT 1`,
+      [cert.cert_id]
+    );
+    const linked = matched[0];
+    const startDate = linked?.start_date || cert.start_date || cert.issue_date;
+    const endDate = linked?.end_date || cert.end_date || null;
+    const duration = linked?.internship_duration || cert.duration;
+    const college = linked?.college || cert.college;
+    const attendancePct = linked ? linked.attendance : 100;
+
+    const calc = calculateWorkingDays({
+      startDate,
+      endDate,
+      duration,
+      collegeName: college,
+      attendancePct,
+    });
+    if (!calc.hasValidRange) continue;
+
+    if (
+      cert.start_date !== calc.startDate ||
+      cert.end_date !== calc.endDate ||
+      cert.total_working_days !== calc.totalWorkingDays ||
+      cert.present_days !== calc.presentDays ||
+      cert.holiday_calendar !== calc.calendarType
+    ) {
+      await connection.query(
+        `UPDATE certificates
+         SET start_date = ?, end_date = ?, total_working_days = ?, present_days = ?, holiday_calendar = ?
+         WHERE id = ?`,
+        [
+          calc.startDate,
+          calc.endDate,
+          calc.totalWorkingDays,
+          calc.presentDays,
+          calc.calendarType,
+          cert.id,
+        ]
+      );
+      certsAttendanceUpdated += 1;
+    }
+  }
+  console.log(`[DB-MIGRATE] Attendance working days synced for ${certsAttendanceUpdated}/${allCerts.length} certificate(s).`);
 }
 
 async function getConfig() {

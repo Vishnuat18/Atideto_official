@@ -5,6 +5,7 @@ const {
   derivePaymentStatus,
   formatIstDate,
 } = require('./finance/money.cjs');
+const { calculateWorkingDays } = require('./attendanceHolidays.cjs');
 
 const RTDB_BASE =
   (process.env.VITE_FIREBASE_DATABASE_URL || 'https://nitha-8f9f4-default-rtdb.firebaseio.com').replace(/\/+$/, '') +
@@ -280,16 +281,23 @@ async function syncCloudToMysql(pool, { force = false } = {}) {
           const feeTotalLabel = assignedPaise !== null ? formatPaiseToInr(assignedPaise) : 'To Be Decided by Admin';
           const payStatus = derivePaymentStatus({ assignedFeePaise: assignedPaise, paidAmountPaise: paidPaise, feeWaived: false });
 
+          const syncWorkCalc = calculateWorkingDays({
+            startDate: s.startDate || '2026-09-14',
+            endDate: s.endDate || '2026-10-14',
+            duration: s.duration || '30 Days',
+            collegeName: s.college || '',
+            attendancePct: Number(s.attendance ?? 100),
+          });
           await pool.query(
             `INSERT IGNORE INTO students (
               student_id, register_number, name, email, phone, college, degree, department,
               grad_year, academic_batch, gender, course, domain, project, mode, start_date, end_date,
               batch, qr_campaign_id, status, internship_status, internship_duration, mentor,
-              attendance, score, enrolled_date, fee_paid, fee_total, assigned_fee_paise,
+              attendance, total_working_days, present_days, holiday_calendar, score, enrolled_date, fee_paid, fee_total, assigned_fee_paise,
               paid_amount_paise, legacy_opening_paid_paise, fee_waived, fee_version, fee_backfilled,
               payment_status, cert_id, offer_no, attendance_cert_id, issue_date,
               cert_generated, cert_hold, sent_to_administration, tools, area
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               clipStr(sid, 50),
               clipStr(s.registerNumber, 100) || null,
@@ -315,6 +323,9 @@ async function syncCloudToMysql(pool, { force = false } = {}) {
               clipStr(s.duration || '30 Days', 50),
               clipStr(s.mentor || 'Atideto Internship Team', 255),
               Number(s.attendance ?? 100),
+              syncWorkCalc.hasValidRange ? syncWorkCalc.totalWorkingDays : null,
+              syncWorkCalc.hasValidRange ? syncWorkCalc.presentDays : null,
+              syncWorkCalc.calendarType,
               Number(s.score ?? 95),
               formatIstDate(),
               '₹0',

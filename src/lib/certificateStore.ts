@@ -26,6 +26,9 @@ export interface StudentCohortRecord {
   duration: string;
   mentor: string;
   attendance: number;
+  totalWorkingDays?: number;
+  presentDays?: number;
+  holidayCalendar?: string;
   score: number;
   feePaid: string;
   feeTotal: string;

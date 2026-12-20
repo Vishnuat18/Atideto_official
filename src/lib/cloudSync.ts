@@ -68,10 +68,40 @@ export async function fetchCloudStudents(): Promise<StudentCohortRecord[] | null
         duration: s.duration || '30 Days'
       }));
 
-      // Merge local/canonical records additively only. Because cloud records
-      // come first and the merge now prefers the first-seen record, fresh
-      // cloud values always win over stale local cache values.
-      const merged = deduplicateAndMergeStudents([...cleaned, ...getStoredStudents()]);
+      // Merge local/canonical records additively, preferring fresh cloud profile
+      // values while protecting newer feeVersion / authoritative paise fee fields
+      // already confirmed locally from MySQL so stale RTDB snapshots never revert fees.
+      const localStored = getStoredStudents();
+      const localById = new Map(
+        localStored.map(record => [String(record.id || record.studentId || '').toLowerCase(), record])
+      );
+      const mergedRaw = deduplicateAndMergeStudents([...cleaned, ...localStored]);
+      const merged = mergedRaw.map((record) => {
+        const key = String(record.id || record.studentId || '').toLowerCase();
+        const localRec = localById.get(key);
+        if (!localRec) return record;
+        const localHasPaise =
+          localRec.paidAmountPaise !== undefined || localRec.assignedFeePaise !== undefined;
+        const cloudHasPaise =
+          record.paidAmountPaise !== undefined || record.assignedFeePaise !== undefined;
+        const localVer = Number(localRec.feeVersion ?? 0);
+        const cloudVer = Number(record.feeVersion ?? 0);
+        const keepLocalFees =
+          (localHasPaise && !cloudHasPaise) ||
+          (localHasPaise && localVer > cloudVer);
+        if (!keepLocalFees) return record;
+        return {
+          ...record,
+          feeTotal: localRec.feeTotal,
+          feePaid: localRec.feePaid,
+          assignedFeePaise: localRec.assignedFeePaise,
+          paidAmountPaise: localRec.paidAmountPaise,
+          legacyOpeningPaidPaise: localRec.legacyOpeningPaidPaise,
+          feeWaived: localRec.feeWaived,
+          feeVersion: localRec.feeVersion,
+          paymentStatus: localRec.paymentStatus,
+        };
+      });
       saveStoredStudents(merged, true);
 
       // If conflict repair reassigned any internship / offer letter / attendance
@@ -123,27 +153,46 @@ export async function saveCloudStudents(students: StudentCohortRecord[]): Promis
 }
 
 /**
- * Update a specific student record in Cloud Realtime Database.
- * Immediately propagates changes to any other connected devices.
+ * Update a specific student record in Cloud Realtime Database via record-level PATCH.
+ * Never overwrites the whole students array or clobbers authoritative fee ledger fields.
  */
 export async function saveCloudStudent(studentId: string, updates: Partial<StudentCohortRecord>): Promise<boolean> {
   if (!studentId || !updates) return false;
   try {
-    // 1. Fetch current cloud students or use cached
-    let currentStudents = await fetchCloudStudents();
-    if (!currentStudents || currentStudents.length === 0) {
-      currentStudents = getStoredStudents();
+    // Strip protected fee fields so profile/schedule/certificate updates never revert fees in RTDB
+    const safeUpdates: Record<string, any> = { ...updates };
+    for (const feeKey of [
+      'feePaid',
+      'feeTotal',
+      'paymentStatus',
+      'assignedFeePaise',
+      'paidAmountPaise',
+      'legacyOpeningPaidPaise',
+      'feeWaived',
+      'feeVersion',
+    ]) {
+      delete safeUpdates[feeKey];
     }
 
+    const rawRes = await fetch(`${RTDB_BASE}/students.json?_t=${Date.now()}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store'
+    });
+    const rawData = rawRes.ok ? await rawRes.json() : null;
+    const entries: Array<[string, StudentCohortRecord]> = rawData && typeof rawData === 'object'
+      ? Object.entries(rawData).filter(([, val]) => Boolean(val)) as Array<[string, StudentCohortRecord]>
+      : [];
+
     const cleanTargetId = studentId.trim().toLowerCase();
-    const cleanTargetEmail = (updates.email || '').trim().toLowerCase();
-    const cleanTargetReg = (updates.registerNumber || '').trim().toLowerCase();
+    const cleanTargetEmail = String(safeUpdates.email || '').trim().toLowerCase();
+    const cleanTargetReg = String(safeUpdates.registerNumber || '').trim().toLowerCase();
     const hasRealReg = Boolean(cleanTargetReg && !/^at-/i.test(cleanTargetReg) && !/^usr/i.test(cleanTargetReg));
-    const idx = currentStudents.findIndex(s => {
-      const sId = (s.id || '').trim().toLowerCase();
-      const sStudentId = (s.studentId || '').trim().toLowerCase();
-      const sEmail = (s.email || '').trim().toLowerCase();
-      const sReg = (s.registerNumber || '').trim().toLowerCase();
+
+    const matchEntry = entries.find(([, s]) => {
+      const sId = String(s.id || '').trim().toLowerCase();
+      const sStudentId = String(s.studentId || '').trim().toLowerCase();
+      const sEmail = String(s.email || '').trim().toLowerCase();
+      const sReg = String(s.registerNumber || '').trim().toLowerCase();
       return (
         sId === cleanTargetId ||
         sStudentId === cleanTargetId ||
@@ -151,57 +200,65 @@ export async function saveCloudStudent(studentId: string, updates: Partial<Stude
         Boolean(hasRealReg && (sReg === cleanTargetReg || sId === cleanTargetReg || sStudentId === cleanTargetReg))
       );
     });
-    let updatedList: StudentCohortRecord[];
 
-    if (idx >= 0) {
-      const merged = { ...currentStudents[idx], ...updates };
+    let patchKey: string | null = null;
+    let patchBody: Record<string, any> | null = null;
+
+    if (matchEntry) {
+      const [key, existing] = matchEntry;
+      patchKey = key;
+      patchBody = { ...safeUpdates };
       // Never let a partial update erase issued document IDs.
-      if (!merged.certId) merged.certId = currentStudents[idx].certId;
-      if (!merged.offerNo) merged.offerNo = currentStudents[idx].offerNo;
-      if (!merged.attendanceCertId) merged.attendanceCertId = currentStudents[idx].attendanceCertId;
-      currentStudents[idx] = merged;
-      updatedList = [...currentStudents];
+      if ('certId' in patchBody && !patchBody.certId && existing.certId) delete patchBody.certId;
+      if ('offerNo' in patchBody && !patchBody.offerNo && existing.offerNo) delete patchBody.offerNo;
+      if ('attendanceCertId' in patchBody && !patchBody.attendanceCertId && existing.attendanceCertId) delete patchBody.attendanceCertId;
     } else {
-      const fallbackDocumentIds = generateUniqueDocumentIds(currentStudents);
-      const newRec = {
+      const existingList = entries.map(([, v]) => v);
+      const fallbackDocumentIds = generateUniqueDocumentIds(existingList);
+      patchKey = String(existingList.length);
+      patchBody = {
         id: studentId,
         studentId,
-        name: updates.name || 'Enrolled Student',
-        email: updates.email || '',
-        phone: updates.phone || '',
-        college: updates.college ? String(updates.college).trim() : '',
-        degree: updates.degree || 'B.Tech Information Technology',
-        gradYear: updates.gradYear || '2027',
-        course: updates.course || updates.domain || 'Full Stack Web Development',
-        domain: updates.domain || updates.course || 'Full Stack Web Development',
-        startDate: updates.startDate || '2026-09-14',
-        endDate: updates.endDate || '2026-10-14',
-        duration: updates.duration || '30 Days',
-        mentor: updates.mentor || 'Karthik Ramanathan (AI & Web Lead)',
-        attendance: updates.attendance !== undefined ? Number(updates.attendance) : 95,
-        score: updates.score !== undefined ? Number(updates.score) : 95,
-        feePaid: updates.feePaid || '₹0',
-        feeTotal: updates.feeTotal || 'To Be Decided by Admin',
-        paymentStatus: updates.paymentStatus || 'Pending Admin Decision',
-        certId: updates.certId || fallbackDocumentIds.certId,
-        offerNo: updates.offerNo || fallbackDocumentIds.offerNo,
-        attendanceCertId: updates.attendanceCertId || fallbackDocumentIds.attendanceCertId,
-        issueDate: updates.issueDate || updates.startDate || '2026-10-25',
-        createdAt: updates.createdAt || new Date().toISOString(),
-        status: (updates.status as any) || 'active',
-        tools: updates.tools || ['React', 'Node.js', 'Express', 'MongoDB'],
-        area: updates.area || ['Full Stack', 'Web Development'],
-        ...updates
-      } as StudentCohortRecord;
-      updatedList = [newRec, ...currentStudents];
+        name: safeUpdates.name || 'Enrolled Student',
+        email: safeUpdates.email || '',
+        phone: safeUpdates.phone || '',
+        college: safeUpdates.college ? String(safeUpdates.college).trim() : '',
+        degree: safeUpdates.degree || 'B.Tech Information Technology',
+        gradYear: safeUpdates.gradYear || '2027',
+        course: safeUpdates.course || safeUpdates.domain || 'Full Stack Web Development',
+        domain: safeUpdates.domain || safeUpdates.course || 'Full Stack Web Development',
+        startDate: safeUpdates.startDate || '2026-09-14',
+        endDate: safeUpdates.endDate || '',
+        duration: safeUpdates.duration || '30 Days',
+        mentor: safeUpdates.mentor || 'Karthik Ramanathan (AI & Web Lead)',
+        attendance: safeUpdates.attendance !== undefined ? Number(safeUpdates.attendance) : 95,
+        score: safeUpdates.score !== undefined ? Number(safeUpdates.score) : 95,
+        feePaid: '₹0',
+        feeTotal: 'To Be Decided by Admin',
+        paymentStatus: 'Fee Not Set',
+        certId: safeUpdates.certId || fallbackDocumentIds.certId,
+        offerNo: safeUpdates.offerNo || fallbackDocumentIds.offerNo,
+        attendanceCertId: safeUpdates.attendanceCertId || fallbackDocumentIds.attendanceCertId,
+        issueDate: safeUpdates.issueDate || safeUpdates.startDate || '2026-10-25',
+        createdAt: safeUpdates.createdAt || new Date().toISOString(),
+        status: (safeUpdates.status as any) || 'active',
+        tools: safeUpdates.tools || ['React', 'Node.js', 'Express', 'MongoDB'],
+        area: safeUpdates.area || ['Full Stack', 'Web Development'],
+        ...safeUpdates
+      };
     }
 
-    // 2. Put updated list to cloud
-    const saved = await saveCloudStudents(updatedList);
-    if (saved) {
+    const patchRes = await fetch(`${RTDB_BASE}/students/${encodeURIComponent(patchKey)}.json`, {
+      method: matchEntry ? 'PATCH' : 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patchBody)
+    });
+
+    if (patchRes.ok) {
+      touchCloudMeta('students');
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('atideto_students_updated', {
-          detail: { studentId, updates, fullList: updatedList }
+          detail: { studentId, updates: safeUpdates }
         }));
       }
       return true;
