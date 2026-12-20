@@ -122,6 +122,12 @@ function sendJson(res, statusCode, data) {
 }
 
 function parseBody(req) {
+  if (Buffer.isBuffer(req.body)) {
+    const raw = req.body.toString('utf8').trim();
+    if (!raw) return Promise.resolve({});
+    try { return Promise.resolve(JSON.parse(raw)); }
+    catch { return Promise.resolve({}); }
+  }
   if (req.body && typeof req.body === 'object') {
     return Promise.resolve(req.body);
   }
@@ -286,15 +292,26 @@ async function handleDatabaseOverview(req, res, parsedUrl) {
   }
 }
 
+function ensureAuthSecretConfigured(res, useMessageField = false) {
+  if (getAuthSecret()) return true;
+  const msg = 'Server authentication secret (JWT_SECRET) is not configured in environment variables.';
+  sendJson(res, 503, useMessageField
+    ? { success: false, code: 'AUTH_SECRET_MISSING', message: msg, error: msg }
+    : { success: false, code: 'AUTH_SECRET_MISSING', error: msg }
+  );
+  return false;
+}
+
 async function resolveStaffContext(p, email) {
+  const cleanEmail = String(email || '').toLowerCase().trim();
   try {
     const [staffRows] = await p.query(
       `SELECT emp_id, user_uid, name, email, status, is_active, finance_role
        FROM staff WHERE LOWER(TRIM(email)) = ? LIMIT 1`,
-      [email]
+      [cleanEmail]
     );
     if (!Array.isArray(staffRows) || staffRows.length === 0) {
-      return { found: false, active: true, memberId: null, financeRole: null, name: null };
+      return { found: false, active: true, memberId: null, financeRole: null, name: null, dbUnavailable: false };
     }
     const s = staffRows[0];
     const statusLower = String(s.status || 'Active').toLowerCase().trim();
@@ -305,9 +322,31 @@ async function resolveStaffContext(p, email) {
       memberId: s.emp_id,
       financeRole: s.finance_role || 'admin',
       name: s.name || null,
+      dbUnavailable: false,
     };
   } catch {
-    return { found: false, active: true, memberId: null, financeRole: null, name: null };
+    try {
+      const staffList = await getCloudStaffListServer();
+      const s = staffList.find(
+        (item) => item && String(item.email || '').toLowerCase().trim() === cleanEmail
+      );
+      if (s) {
+        const statusLower = String(s.status || 'Active').toLowerCase().trim();
+        const isRevoked =
+          s.is_active === 0 ||
+          s.isActive === false ||
+          ['inactive', 'disabled', 'suspended', 'removed'].includes(statusLower);
+        return {
+          found: true,
+          active: !isRevoked,
+          memberId: s.emp_id || s.empId || null,
+          financeRole: s.finance_role || s.financeRole || 'admin',
+          name: s.name || null,
+          dbUnavailable: true,
+        };
+      }
+    } catch { /* ignore cloud staff fallback notice */ }
+    return { found: false, active: true, memberId: null, financeRole: null, name: null, dbUnavailable: true };
   }
 }
 
@@ -366,6 +405,8 @@ async function handleLogin(req, res) {
       return sendJson(res, 400, { success: false, error: 'Email and password are required' });
     }
 
+    if (!ensureAuthSecretConfigured(res)) return;
+
     const p = getPool();
     const staffCtx = await resolveStaffContext(p, email);
     if (staffCtx.found && !staffCtx.active) {
@@ -394,59 +435,85 @@ async function handleLogin(req, res) {
     }
 
     // 2. Check database users table with per-user password verification & scrypt upgrade
-    try {
-      const [users] = await p.query(
-        'SELECT id, uid, name, email, role, password FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
-        [email]
-      );
+    if (!staffCtx.dbUnavailable) {
+      try {
+        const [users] = await p.query(
+          'SELECT id, uid, name, email, role, password FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+          [email]
+        );
 
-      if (Array.isArray(users) && users.length > 0) {
-        const u = users[0];
-        if (String(u.role || '').toLowerCase() === 'revoked') {
-          return sendJson(res, 403, { success: false, error: 'Account access has been revoked.' });
-        }
-        if (u.password && verifyPassword(password, u.password)) {
-          if (!isHashedPassword(u.password)) {
-            try {
-              await p.query('UPDATE users SET password = ? WHERE id = ?', [hashPassword(password), u.id]);
-            } catch {
-              /* non-fatal legacy hash upgrade */
-            }
+        if (Array.isArray(users) && users.length > 0) {
+          const u = users[0];
+          if (String(u.role || '').toLowerCase() === 'revoked') {
+            return sendJson(res, 403, { success: false, error: 'Account access has been revoked.' });
           }
-          const resolvedRole =
-            staffCtx.found ? (staffCtx.financeRole === 'member' ? 'staff' : 'admin') : u.role || 'student';
-          const userObj = {
-            uid: u.uid || String(u.id),
-            name: staffCtx.name || u.name,
-            email: u.email,
-            role: isAdminIdentity(u.email, resolvedRole) ? 'admin' : resolvedRole,
-            memberId: staffCtx.memberId || null,
-            financeRole: staffCtx.financeRole || (resolvedRole === 'admin' ? 'admin' : null),
-            provider: 'sql',
-          };
-          const scopeCheck = checkLoginScope(loginScope, userObj);
-          if (!scopeCheck.ok) return sendJson(res, scopeCheck.status, { success: false, error: scopeCheck.error });
-          const require2fa =
-            userObj.role === 'admin' && (enforce2faEnv || body.require2fa === true);
-          return sendJson(res, 200, buildLoginResponsePayload(userObj, require2fa));
+          if (u.password && verifyPassword(password, u.password)) {
+            const resolvedRole =
+              staffCtx.found ? (staffCtx.financeRole === 'member' ? 'staff' : 'admin') : u.role || 'student';
+            const finalRole = isAdminIdentity(u.email, resolvedRole) ? 'admin' : resolvedRole;
+            if (!isHashedPassword(u.password)) {
+              const upgradedHash = hashPassword(password);
+              try {
+                await p.query('UPDATE users SET password = ? WHERE id = ?', [upgradedHash, u.id]);
+              } catch {
+                /* non-fatal legacy hash upgrade */
+              }
+              saveCloudUserServer({
+                uid: u.uid || String(u.id),
+                name: staffCtx.name || u.name,
+                email: u.email,
+                role: finalRole,
+                password: upgradedHash,
+                provider: 'sql',
+              }).catch(() => {});
+            }
+            const userObj = {
+              uid: u.uid || String(u.id),
+              name: staffCtx.name || u.name,
+              email: u.email,
+              role: finalRole,
+              memberId: staffCtx.memberId || null,
+              financeRole: staffCtx.financeRole || (resolvedRole === 'admin' ? 'admin' : null),
+              provider: 'sql',
+            };
+            const scopeCheck = checkLoginScope(loginScope, userObj);
+            if (!scopeCheck.ok) return sendJson(res, scopeCheck.status, { success: false, error: scopeCheck.error });
+            const require2fa =
+              userObj.role === 'admin' && (enforce2faEnv || body.require2fa === true);
+            return sendJson(res, 200, buildLoginResponsePayload(userObj, require2fa));
+          }
         }
+      } catch (dbErr) {
+        console.warn('[SERVER] User DB lookup notice:', dbErr.message);
       }
-    } catch (dbErr) {
-      console.warn('[SERVER] User DB lookup notice:', dbErr.message);
     }
 
     // 3. Check Cloud RTDB users ONLY using verified stored password (zero backdoor strings)
     try {
       const cloudUser = await getCloudUserServer(email);
+      if (cloudUser && String(cloudUser.role || '').toLowerCase() === 'revoked') {
+        return sendJson(res, 403, { success: false, error: 'Account access has been revoked.' });
+      }
       if (cloudUser && cloudUser.password && verifyPassword(password, cloudUser.password)) {
+        const cloudRoleLower = String(cloudUser.role || '').toLowerCase();
         const role =
           staffCtx.found
             ? staffCtx.financeRole === 'member'
               ? 'staff'
               : 'admin'
-            : cloudUser.role === 'admin' && isAdminIdentity(email, 'admin')
+            : cloudRoleLower === 'admin' && isAdminIdentity(email, 'admin')
             ? 'admin'
+            : cloudRoleLower === 'staff'
+            ? 'staff'
             : 'student';
+        if (!isHashedPassword(cloudUser.password)) {
+          saveCloudUserServer({
+            ...cloudUser,
+            email,
+            role,
+            password: hashPassword(password),
+          }).catch(() => {});
+        }
         const userObj = {
           uid: cloudUser.uid || `usr-${Date.now()}`,
           name: staffCtx.name || cloudUser.name || email.split('@')[0],
@@ -489,30 +556,55 @@ async function handleRegister(req, res) {
         error: 'Name, valid email, and password (min 6 characters) are required.',
       });
     }
+    if (!ensureAuthSecretConfigured(res)) return;
 
     const p = getPool();
-    const [existing] = await p.query(
-      'SELECT id, password FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
-      [email]
-    );
-    if (Array.isArray(existing) && existing.length > 0 && existing[0].password) {
-      return sendJson(res, 409, {
-        success: false,
-        error: 'An account with this email already exists. Please sign in instead.',
-      });
+    const hashed = hashPassword(password);
+    let uid = generateUniqueId('usr');
+    let savedInMysql = false;
+
+    try {
+      const [existing] = await p.query(
+        'SELECT id, password FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+        [email]
+      );
+      if (Array.isArray(existing) && existing.length > 0 && existing[0].password) {
+        return sendJson(res, 409, {
+          success: false,
+          error: 'An account with this email already exists. Please sign in instead.',
+        });
+      }
+
+      // Security rule: public registration ALWAYS assigns role = 'student', never admin/staff.
+      await p.query(
+        `INSERT INTO users (uid, name, email, password, role, provider)
+         VALUES (?, ?, ?, ?, 'student', 'sql')
+         ON DUPLICATE KEY UPDATE name = VALUES(name), password = VALUES(password)`,
+        [uid, name, email, hashed]
+      );
+      savedInMysql = true;
+    } catch (dbErr) {
+      console.warn('[SERVER] Registration DB fallback notice:', dbErr.message);
+      const cloudExisting = await getCloudUserServer(email);
+      if (cloudExisting && cloudExisting.password) {
+        return sendJson(res, 409, {
+          success: false,
+          error: 'An account with this email already exists. Please sign in instead.',
+        });
+      }
+      if (cloudExisting && cloudExisting.uid) uid = cloudExisting.uid;
     }
 
-    const uid = generateUniqueId('usr');
-    const hashed = hashPassword(password);
-    // Security rule: public registration ALWAYS assigns role = 'student', never admin/staff.
-    await p.query(
-      `INSERT INTO users (uid, name, email, password, role, provider)
-       VALUES (?, ?, ?, ?, 'student', 'sql')
-       ON DUPLICATE KEY UPDATE name = VALUES(name), password = VALUES(password)`,
-      [uid, name, email, hashed]
-    );
+    await saveCloudUserServer({
+      uid,
+      name,
+      email,
+      role: 'student',
+      password: hashed,
+      provider: savedInMysql ? 'sql' : 'cloud_rtdb',
+    });
 
-    const userObj = { uid, name, email, role: 'student', provider: 'sql' };
+    const userObj = { uid, name, email, role: 'student', provider: savedInMysql ? 'sql' : 'cloud_rtdb' };
     return sendJson(res, 201, {
       success: true,
       user: userObj,
@@ -536,8 +628,10 @@ async function handleFirebaseSession(req, res) {
     if (!claims.email) {
       return sendJson(res, 400, { success: false, error: 'Firebase account has no verified email.' });
     }
+    if (!ensureAuthSecretConfigured(res)) return;
 
     const email = claims.email;
+    const loginScope = String(body.loginScope || '').toLowerCase().trim();
     const p = getPool();
     const staffCtx = await resolveStaffContext(p, email);
     if (staffCtx.found && !staffCtx.active) {
@@ -551,37 +645,66 @@ async function handleFirebaseSession(req, res) {
     let uid = claims.uid;
     let displayName = staffCtx.name || claims.name || email.split('@')[0];
 
-    const [users] = await p.query(
-      'SELECT id, uid, name, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
-      [email]
-    );
+    let handledByDb = false;
+    if (!staffCtx.dbUnavailable) {
+      try {
+        const [users] = await p.query(
+          'SELECT id, uid, name, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+          [email]
+        );
 
-    if (Array.isArray(users) && users.length > 0) {
-      const u = users[0];
-      if (String(u.role || '').toLowerCase() === 'revoked') {
+        if (Array.isArray(users) && users.length > 0) {
+          const u = users[0];
+          if (String(u.role || '').toLowerCase() === 'revoked') {
+            return sendJson(res, 403, { success: false, error: 'Account access has been revoked.' });
+          }
+          uid = u.uid || uid;
+          displayName = staffCtx.name || u.name || displayName;
+          if (staffCtx.found) {
+            role = staffCtx.financeRole === 'member' ? 'staff' : 'admin';
+          } else if (u.role === 'admin' || isAdminIdentity(email, u.role)) {
+            role = 'admin';
+          } else if (u.role === 'staff') {
+            role = 'staff';
+          }
+          await p.query(
+            'UPDATE users SET avatar_url = COALESCE(?, avatar_url), provider = ? WHERE id = ?',
+            [claims.picture, claims.provider, u.id]
+          );
+        } else {
+          if (staffCtx.found) {
+            role = staffCtx.financeRole === 'member' ? 'staff' : 'admin';
+          } else if (isAdminIdentity(email, 'student') && claims.emailVerified) {
+            role = 'admin';
+          }
+          await p.query(
+            'INSERT INTO users (uid, name, email, role, provider, avatar_url) VALUES (?, ?, ?, ?, ?, ?)',
+            [uid, displayName, email, role, claims.provider, claims.picture]
+          );
+        }
+        handledByDb = true;
+      } catch (dbErr) {
+        console.warn('[SERVER] Firebase session DB fallback notice:', dbErr.message);
+      }
+    }
+
+    if (!handledByDb) {
+      const cloudUser = await getCloudUserServer(email);
+      if (cloudUser && String(cloudUser.role || '').toLowerCase() === 'revoked') {
         return sendJson(res, 403, { success: false, error: 'Account access has been revoked.' });
       }
-      uid = u.uid || uid;
-      displayName = staffCtx.name || u.name || displayName;
+      if (cloudUser) {
+        uid = cloudUser.uid || uid;
+        displayName = staffCtx.name || cloudUser.name || displayName;
+      }
+      const cloudRoleLower = String(cloudUser?.role || '').toLowerCase();
       if (staffCtx.found) {
         role = staffCtx.financeRole === 'member' ? 'staff' : 'admin';
-      } else if (u.role === 'admin' || isAdminIdentity(email, u.role)) {
+      } else if ((cloudRoleLower === 'admin' || isAdminIdentity(email, 'student')) && claims.emailVerified) {
         role = 'admin';
+      } else if (cloudRoleLower === 'staff') {
+        role = 'staff';
       }
-      await p.query(
-        'UPDATE users SET avatar_url = COALESCE(?, avatar_url), provider = ? WHERE id = ?',
-        [claims.picture, claims.provider, u.id]
-      );
-    } else {
-      if (staffCtx.found) {
-        role = staffCtx.financeRole === 'member' ? 'staff' : 'admin';
-      } else if (isAdminIdentity(email, 'student') && claims.emailVerified) {
-        role = 'admin';
-      }
-      await p.query(
-        'INSERT INTO users (uid, name, email, role, provider, avatar_url) VALUES (?, ?, ?, ?, ?, ?)',
-        [uid, displayName, email, role, claims.provider, claims.picture]
-      );
     }
 
     const userObj = {
@@ -594,6 +717,11 @@ async function handleFirebaseSession(req, res) {
       provider: claims.provider,
       avatarUrl: claims.picture || undefined,
     };
+
+    if (loginScope) {
+      const scopeCheck = checkLoginScope(loginScope, userObj);
+      if (!scopeCheck.ok) return sendJson(res, scopeCheck.status, { success: false, error: scopeCheck.error });
+    }
 
     const enforce2faEnv =
       Boolean(process.env.ADMIN_TOTP_SECRET) || process.env.ADMIN_2FA_REQUIRED === 'true';
@@ -709,6 +837,7 @@ async function handleVerify2fa(req, res) {
         error: 'Invalid or expired 2FA code. Please check your verification passcode.',
       });
     }
+    if (!ensureAuthSecretConfigured(res)) return;
 
     const userObj = {
       uid: preAuth.uid || 'usr-admin-01',
@@ -901,13 +1030,38 @@ async function saveCloudUserServer(userData) {
   }
 }
 
+async function getCloudStaffListServer() {
+  try {
+    const res = await fetch(`${RTDB_BASE}/staff.json?_t=${Date.now()}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!data) return [];
+    return (Array.isArray(data) ? data : Object.values(data)).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 async function getCloudUserServer(email) {
   try {
-    const key = encodeEmailKey(email);
+    const cleanEmail = String(email || '').toLowerCase().trim();
+    const key = encodeEmailKey(cleanEmail);
     const url = `${RTDB_BASE}/users/${key}.json?_t=${Date.now()}`;
     const res = await fetch(url);
-    if (!res.ok) return null;
-    return await res.json();
+    if (res.ok) {
+      const data = await res.json();
+      if (data) return data;
+    }
+    // Check legacy underscore-encoded key (e.g. name_domain_in) as fallback
+    const legacyKey = cleanEmail.replace(/[@.]/g, '_');
+    if (legacyKey && legacyKey !== key) {
+      const legacyRes = await fetch(`${RTDB_BASE}/users/${legacyKey}.json?_t=${Date.now()}`);
+      if (legacyRes.ok) {
+        const legacyData = await legacyRes.json();
+        if (legacyData) return legacyData;
+      }
+    }
+    return null;
   } catch (e) {
     return null;
   }
@@ -1102,6 +1256,7 @@ async function handleResetPassword(req, res) {
     if (!isCodeValid) {
       return sendJson(res, 400, { success: false, message: 'Invalid or expired reset session. Please request a new code.' });
     }
+    if (!ensureAuthSecretConfigured(res, true)) return;
 
     const hashedPassword = hashPassword(newPassword);
     let userRecord = null;
@@ -1187,25 +1342,59 @@ async function handleActivateAccount(req, res) {
         message: 'Valid email and password (min 6 characters) are required.'
       });
     }
+    if (!ensureAuthSecretConfigured(res, true)) return;
 
     const p = getPool();
-    const [students] = await p.query(
-      'SELECT student_id, name, email FROM students WHERE LOWER(TRIM(email)) = ? OR student_id = ? LIMIT 1',
-      [email, studentId || email]
-    );
+    let matchedStudent = null;
+    let hasExistingPassword = false;
+    let usedCloudFallback = false;
 
-    if (!Array.isArray(students) || students.length === 0) {
+    try {
+      const [students] = await p.query(
+        'SELECT student_id, name, email FROM students WHERE LOWER(TRIM(email)) = ? OR student_id = ? LIMIT 1',
+        [email, studentId || email]
+      );
+      if (Array.isArray(students) && students.length > 0) {
+        matchedStudent = students[0];
+      }
+
+      const [existingUsers] = await p.query(
+        'SELECT uid, password, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+        [email]
+      );
+      hasExistingPassword = Array.isArray(existingUsers) && existingUsers.length > 0 && Boolean(existingUsers[0].password);
+    } catch (dbErr) {
+      usedCloudFallback = true;
+      console.warn('[SERVER] Activate account DB fallback notice:', dbErr.message);
+      try {
+        const stRes = await fetch(`${RTDB_BASE}/students.json?_t=${Date.now()}`);
+        if (stRes.ok) {
+          const stData = await stRes.json();
+          const stList = (Array.isArray(stData) ? stData : Object.values(stData || {})).filter(Boolean);
+          const found = stList.find((s) =>
+            String(s.email || '').toLowerCase().trim() === email ||
+            String(s.studentId || s.student_id || '').trim() === (studentId || email)
+          );
+          if (found) {
+            matchedStudent = {
+              student_id: found.studentId || found.student_id || '',
+              name: found.name || email.split('@')[0],
+              email: found.email || email,
+            };
+          }
+        }
+      } catch { /* ignore */ }
+      const cloudExisting = await getCloudUserServer(email);
+      hasExistingPassword = Boolean(cloudExisting && cloudExisting.password);
+    }
+
+    if (!matchedStudent) {
       return sendJson(res, 404, {
         success: false,
         message: 'No student record found with this email or Student ID. Please register first.'
       });
     }
 
-    const [existingUsers] = await p.query(
-      'SELECT uid, password, role FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1',
-      [email]
-    );
-    const hasExistingPassword = Array.isArray(existingUsers) && existingUsers.length > 0 && Boolean(existingUsers[0].password);
     const hasVerifiedReset = body.verifiedToken && verifySignedVerifiedToken(email, body.verifiedToken);
 
     if (hasExistingPassword && !hasVerifiedReset) {
@@ -1215,23 +1404,36 @@ async function handleActivateAccount(req, res) {
       });
     }
 
-    const st = students[0];
+    const st = matchedStudent;
     const uid = st.student_id || generateUniqueId('usr');
     const hashed = hashPassword(password);
 
-    await p.query(
-      `INSERT INTO users (uid, name, email, password, role, provider)
-       VALUES (?, ?, ?, ?, 'student', 'sql')
-       ON DUPLICATE KEY UPDATE password = VALUES(password), name = VALUES(name)`,
-      [uid, st.name, email, hashed]
-    );
+    if (!usedCloudFallback) {
+      try {
+        await p.query(
+          `INSERT INTO users (uid, name, email, password, role, provider)
+           VALUES (?, ?, ?, ?, 'student', 'sql')
+           ON DUPLICATE KEY UPDATE password = VALUES(password), name = VALUES(name)`,
+          [uid, st.name, email, hashed]
+        );
+      } catch { /* non-fatal */ }
+    }
+
+    await saveCloudUserServer({
+      uid,
+      name: st.name,
+      email,
+      role: 'student',
+      password: hashed,
+      provider: usedCloudFallback ? 'cloud_rtdb' : 'sql',
+    });
 
     const userObj = {
       uid,
       name: st.name,
       email,
       role: 'student',
-      provider: 'sql'
+      provider: usedCloudFallback ? 'cloud_rtdb' : 'sql'
     };
 
     return sendJson(res, 200, {

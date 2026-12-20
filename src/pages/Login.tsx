@@ -363,9 +363,9 @@ export default function Login() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: displayName, email: cleanEmail, password }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
         if (!res.ok || !data?.success || !data?.token) {
-          setError(data?.error || "Account registration failed.");
+          setError(data?.error || `Account registration failed (HTTP ${res.status}).`);
           return;
         }
 
@@ -377,67 +377,62 @@ export default function Login() {
         const cleanPass = password.trim();
 
         // 1. Authenticate strictly through backend /api/auth/login
+        const sqlRes = await loginWithSql(cleanEmail, cleanPass, "student");
+        if (sqlRes?.requires2fa && sqlRes?.pre2faToken) {
+          setError("Administrator and staff accounts must sign in using the Admin Login portal.");
+          setLoading(false);
+          return;
+        }
+
+        if (sqlRes && sqlRes.success && sqlRes.user && sqlRes.token) {
+          const roleLower = String(sqlRes.user.role || "").toLowerCase();
+          if (roleLower === "admin" || roleLower === "staff") {
+            setError("Administrator and staff accounts must sign in using the Admin Login portal.");
+            return;
+          }
+          toast.success(`Signed in as ${sqlRes.user.name}`);
+          establishAuthenticatedSession(sqlRes.user, sqlRes.token);
+          return;
+        }
+
+        if (sqlRes?.unavailable || sqlRes?.status === 404 || (sqlRes?.status && sqlRes.status >= 500)) {
+          setError(sqlRes.error || "Authentication service is temporarily unavailable. Please try again.");
+          return;
+        }
+
+        if (sqlRes?.error && sqlRes?.status === 403) {
+          setError(sqlRes.error);
+          return;
+        }
+
+        // 2. Firebase Email/Password -> verified RS256 ID token exchanged with server
+        let cred: any = null;
         try {
-          const sqlRes = await loginWithSql(cleanEmail, cleanPass, "student");
-          if (sqlRes?.requires2fa && sqlRes?.pre2faToken) {
+          cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPass);
+        } catch {
+          setError(sqlRes?.error || "Invalid email or password. Please verify your credentials and try again.");
+          return;
+        }
+
+        if (cred && cred.user) {
+          const idToken = await cred.user.getIdToken();
+          const fbRes = await fetch("/api/auth/firebase-session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ idToken, loginScope: "student" }),
+          });
+          const fbData = await fbRes.json().catch(() => null);
+          if (fbData?.requires2fa && fbData?.pre2faToken) {
             setError("Administrator and staff accounts must sign in using the Admin Login portal.");
             setLoading(false);
             return;
           }
-
-          if (sqlRes && sqlRes.success && sqlRes.user && sqlRes.token) {
-            const roleLower = String(sqlRes.user.role || "").toLowerCase();
-            if (roleLower === "admin" || roleLower === "staff") {
-              setError("Administrator and staff accounts must sign in using the Admin Login portal.");
-              return;
-            }
-            toast.success(`Signed in as ${sqlRes.user.name}`);
-            establishAuthenticatedSession(sqlRes.user, sqlRes.token);
+          if (fbRes.ok && fbData?.success && fbData?.token && fbData?.user) {
+            toast.success(`Signed in as ${fbData.user.name}`);
+            establishAuthenticatedSession(fbData.user, fbData.token);
             return;
           }
-
-          if (sqlRes?.error && sqlRes?.status === 403) {
-            setError(sqlRes.error);
-            return;
-          }
-        } catch (sqlErr) {
-          console.warn("SQL Login service notice:", sqlErr);
-        }
-
-        // 2. Firebase Email/Password -> verified RS256 ID token exchanged with server
-        try {
-          const cred = await signInWithEmailAndPassword(auth, email, password);
-          if (cred && cred.user) {
-            const idToken = await cred.user.getIdToken();
-            const fbRes = await fetch("/api/auth/firebase-session", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ idToken }),
-            });
-            const fbData = await fbRes.json();
-            if (fbData?.requires2fa && fbData?.pre2faToken) {
-              setAdmin2faState({
-                isOpen: true,
-                email: cleanEmail,
-                tempUser: {
-                  ...fbData.user,
-                  __pre2faToken: fbData.pre2faToken,
-                  __methods: fbData.methods || ["email"],
-                },
-              });
-              setLoading(false);
-              return;
-            }
-            if (fbData?.success && fbData?.token && fbData?.user) {
-              toast.success(`Signed in as ${fbData.user.name}`);
-              establishAuthenticatedSession(fbData.user, fbData.token);
-              return;
-            }
-            setError(fbData?.error || "Account could not be verified by server.");
-            return;
-          }
-        } catch {
-          setError("Invalid email or password. Please verify your credentials and try again.");
+          setError(fbData?.error || `Authentication server error (HTTP ${fbRes.status}).`);
           return;
         }
       }
@@ -455,9 +450,9 @@ export default function Login() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ idToken }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
     if (!res.ok || !data?.success) {
-      throw new Error(data?.error || "Server rejected OAuth session.");
+      throw new Error(data?.error || `Server rejected OAuth session (HTTP ${res.status}).`);
     }
     if (data.requires2fa && data.pre2faToken) {
       setAdmin2faState({

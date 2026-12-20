@@ -104,6 +104,8 @@ export interface AuthResponse {
   pre2faToken?: string;
   methods?: string[];
   status?: number;
+  code?: string;
+  unavailable?: boolean;
   message?: string;
   user?: any;
   token?: string;
@@ -125,33 +127,59 @@ export async function loginWithSql(
     ? { email: cleanEmail, password: cleanPass, loginScope }
     : { email: cleanEmail, password: cleanPass };
 
-  try {
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => null);
-    if (res.ok && data && data.success) return data;
-    if (data) return { ...data, success: false, status: res.status };
-  } catch { /* fall through to localhost check when developing */ }
+  let lastStatus = 0;
 
-  if (isLocalhost && API_BASE !== 'http://localhost:5000/api' && API_BASE !== 'http://localhost:5000') {
+  const tryLoginUrl = async (url: string): Promise<AuthResponse | null> => {
     try {
-      const res = await fetch(`http://localhost:5000/api/auth/login`, {
+      const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      lastStatus = res.status;
       const data = await res.json().catch(() => null);
       if (res.ok && data && data.success) return data;
-      if (data) return { ...data, success: false, status: res.status };
-    } catch { /* ignore */ }
+      if (data && typeof data === 'object') {
+        const unavailable = res.status === 404 || res.status >= 500;
+        return { ...data, success: false, status: res.status, unavailable };
+      }
+      if (res.status === 404) {
+        return {
+          success: false,
+          status: 404,
+          unavailable: true,
+          error: 'Authentication endpoint (/api/auth/login) was not found on the server (HTTP 404).'
+        };
+      }
+      if (res.status >= 500) {
+        return {
+          success: false,
+          status: res.status,
+          unavailable: true,
+          error: `Authentication service returned an unexpected server error (HTTP ${res.status}).`
+        };
+      }
+    } catch { /* fall through to localhost check when developing */ }
+    return null;
+  };
+
+  const primary = await tryLoginUrl(`${API_BASE}/auth/login`);
+  if (primary) {
+    if (!(isLocalhost && primary.unavailable && API_BASE !== 'http://localhost:5000/api' && API_BASE !== 'http://localhost:5000')) {
+      return primary;
+    }
+  }
+
+  if (isLocalhost && API_BASE !== 'http://localhost:5000/api' && API_BASE !== 'http://localhost:5000') {
+    const localResult = await tryLoginUrl('http://localhost:5000/api/auth/login');
+    if (localResult) return localResult;
   }
 
   return {
     success: false,
-    error: 'Authentication server unavailable or invalid credentials.'
+    status: lastStatus || 503,
+    unavailable: true,
+    error: 'Authentication server is unreachable. Please verify your connection or server status.'
   };
 }
 
