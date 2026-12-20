@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { Suspense, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { HelmetProvider } from 'react-helmet-async';
 
 import BackToTop from '@/components/features/BackToTop';
 import ScrollToTop from '@/components/layout/ScrollToTop';
@@ -58,8 +57,10 @@ const queryClient = new QueryClient({
 
 // Fast, non-blocking page transition (0.15s instant fade without freezing wait cycles)
 const PageWrapper = ({ children, isOverlay = false }: { children: React.ReactNode; isOverlay?: boolean }) => {
+  const { pathname } = useLocation();
+
   useEffect(() => {
-    // When the actual page content mounts, guarantee scroll is reset to top
+    // When the actual page content mounts or route path updates, guarantee scroll is reset to top
     document.documentElement.style.scrollBehavior = 'auto';
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     document.documentElement.scrollTop = 0;
@@ -99,7 +100,7 @@ const PageWrapper = ({ children, isOverlay = false }: { children: React.ReactNod
       clearTimeout(animTimer);
       observer.disconnect();
     };
-  }, []);
+  }, [pathname]);
 
   return (
     <motion.div
@@ -116,7 +117,7 @@ const PageWrapper = ({ children, isOverlay = false }: { children: React.ReactNod
 const AnimatedRoutes = () => {
   const location = useLocation();
   return (
-    <Routes location={location} key={location.pathname}>
+    <Routes location={location}>
       <Route path="/" element={<PageWrapper><Index /></PageWrapper>} />
       <Route path="/services" element={<PageWrapper><Services /></PageWrapper>} />
       <Route path="/services/:serviceId" element={<PageWrapper><ServiceDetail /></PageWrapper>} />
@@ -221,21 +222,19 @@ const App = () => {
   }, []);
 
   return (
-    <HelmetProvider>
-      <ThemeProvider>
-        <QueryClientProvider client={queryClient}>
-          <TooltipProvider>
-            <Toaster />
-            <Sonner />
-            <ErrorBoundary>
-              <BrowserRouter>
-                <AppShell />
-              </BrowserRouter>
-            </ErrorBoundary>
-          </TooltipProvider>
-        </QueryClientProvider>
-      </ThemeProvider>
-    </HelmetProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <Toaster />
+          <Sonner />
+          <ErrorBoundary>
+            <BrowserRouter>
+              <AppShell />
+            </BrowserRouter>
+          </ErrorBoundary>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 };
 
