@@ -333,11 +333,32 @@ function buildLoginResponsePayload(userObj, enforce2fa = false) {
 }
 
 // Secure database-verified login endpoint (zero hardcoded password backdoors)
+function checkLoginScope(loginScope, userObj) {
+  const scope = String(loginScope || '').toLowerCase().trim();
+  const role = String(userObj?.role || '').toLowerCase();
+  if (scope === 'student' && (role === 'admin' || role === 'staff')) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Administrator and staff accounts must sign in using the Admin Login portal.',
+    };
+  }
+  if (scope === 'admin' && role !== 'admin' && role !== 'staff') {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Administrator or active company staff credentials required.',
+    };
+  }
+  return { ok: true };
+}
+
 async function handleLogin(req, res) {
   try {
     const body = await parseBody(req);
     const email = (body.email || '').toLowerCase().trim();
     const password = (body.password || '').trim();
+    const loginScope = String(body.loginScope || '').toLowerCase().trim();
     const enforce2faEnv =
       Boolean(process.env.ADMIN_TOTP_SECRET) || process.env.ADMIN_2FA_REQUIRED === 'true';
 
@@ -367,6 +388,8 @@ async function handleLogin(req, res) {
         financeRole: 'admin',
         provider: 'env',
       };
+      const scopeCheck = checkLoginScope(loginScope, userObj);
+      if (!scopeCheck.ok) return sendJson(res, scopeCheck.status, { success: false, error: scopeCheck.error });
       return sendJson(res, 200, buildLoginResponsePayload(userObj, enforce2faEnv && body.request2fa !== false));
     }
 
@@ -401,6 +424,8 @@ async function handleLogin(req, res) {
             financeRole: staffCtx.financeRole || (resolvedRole === 'admin' ? 'admin' : null),
             provider: 'sql',
           };
+          const scopeCheck = checkLoginScope(loginScope, userObj);
+          if (!scopeCheck.ok) return sendJson(res, scopeCheck.status, { success: false, error: scopeCheck.error });
           const require2fa =
             userObj.role === 'admin' && (enforce2faEnv || body.require2fa === true);
           return sendJson(res, 200, buildLoginResponsePayload(userObj, require2fa));
@@ -431,6 +456,8 @@ async function handleLogin(req, res) {
           financeRole: staffCtx.financeRole || (role === 'admin' ? 'admin' : null),
           provider: 'cloud_rtdb',
         };
+        const scopeCheck = checkLoginScope(loginScope, userObj);
+        if (!scopeCheck.ok) return sendJson(res, scopeCheck.status, { success: false, error: scopeCheck.error });
         const require2fa =
           userObj.role === 'admin' && (enforce2faEnv || body.require2fa === true);
         return sendJson(res, 200, buildLoginResponsePayload(userObj, require2fa));

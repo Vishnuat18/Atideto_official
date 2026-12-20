@@ -114,15 +114,22 @@ export interface AuthResponse {
 // 1. AUTHENTICATION (Server-Verified Only — Zero Client Fallbacks)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function loginWithSql(email: string, password: string): Promise<AuthResponse> {
+export async function loginWithSql(
+  email: string,
+  password: string,
+  loginScope?: 'admin' | 'student'
+): Promise<AuthResponse> {
   const cleanEmail = (email || '').toLowerCase().trim();
   const cleanPass = (password || '').trim();
+  const payload = loginScope
+    ? { email: cleanEmail, password: cleanPass, loginScope }
+    : { email: cleanEmail, password: cleanPass };
 
   try {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, password: cleanPass })
+      body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => null);
     if (res.ok && data && data.success) return data;
@@ -134,7 +141,7 @@ export async function loginWithSql(email: string, password: string): Promise<Aut
       const res = await fetch(`http://localhost:5000/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, password: cleanPass })
+        body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data && data.success) return data;

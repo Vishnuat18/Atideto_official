@@ -234,7 +234,7 @@ export default function Login() {
 
     setAdminLoading(true);
     try {
-      const session = await loginWithSql(emailClean, passClean);
+      const session = await loginWithSql(emailClean, passClean, "admin");
       if (session?.requires2fa && session?.pre2faToken) {
         setAdmin2faState({
           isOpen: true,
@@ -378,22 +378,19 @@ export default function Login() {
 
         // 1. Authenticate strictly through backend /api/auth/login
         try {
-          const sqlRes = await loginWithSql(cleanEmail, cleanPass);
+          const sqlRes = await loginWithSql(cleanEmail, cleanPass, "student");
           if (sqlRes?.requires2fa && sqlRes?.pre2faToken) {
-            setAdmin2faState({
-              isOpen: true,
-              email: cleanEmail,
-              tempUser: {
-                ...sqlRes.user,
-                __pre2faToken: sqlRes.pre2faToken,
-                __methods: sqlRes.methods || ["email"],
-              },
-            });
+            setError("Administrator and staff accounts must sign in using the Admin Login portal.");
             setLoading(false);
             return;
           }
 
           if (sqlRes && sqlRes.success && sqlRes.user && sqlRes.token) {
+            const roleLower = String(sqlRes.user.role || "").toLowerCase();
+            if (roleLower === "admin" || roleLower === "staff") {
+              setError("Administrator and staff accounts must sign in using the Admin Login portal.");
+              return;
+            }
             toast.success(`Signed in as ${sqlRes.user.name}`);
             establishAuthenticatedSession(sqlRes.user, sqlRes.token);
             return;
