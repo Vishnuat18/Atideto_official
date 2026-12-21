@@ -10,6 +10,7 @@
 
 export function formatStudentName(raw?: string): string {
   const tokens = String(raw ?? '')
+    .replace(/\.+/g, ' ')
     .trim()
     .split(/\s+/)
     .filter(Boolean);
@@ -20,7 +21,7 @@ export function formatStudentName(raw?: string): string {
   const initials: string[] = [];
 
   for (const token of tokens) {
-    const cleaned = token.replace(/\./g, '').trim();
+    const cleaned = token.trim();
     if (!cleaned) continue;
 
     if (cleaned.length === 1) {

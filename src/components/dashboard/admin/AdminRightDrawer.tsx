@@ -1,10 +1,11 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import {
   Award,
   BookOpen,
   Briefcase,
   Building2,
   CheckCircle2,
+  ClipboardPaste,
   Copy,
   CreditCard,
   Download,
@@ -13,12 +14,14 @@ import {
   FileArchive,
   FileText,
   GraduationCap,
+  HelpCircle,
   Loader2,
   Mail,
   Phone,
   Plus,
   QrCode,
   Save,
+  SkipForward,
   Trash2,
   Upload,
   Users,
@@ -53,6 +56,15 @@ import {
 } from '@/constants/internshipDomains';
 import { useAllThreeCertificatesDownload } from '@/components/certificates/useAllThreeCertificatesDownload';
 import { getStudentDueAmount } from '@/lib/studentSorting';
+import { formatStudentName } from '@/lib/nameFormatter';
+import {
+  STUDENT_PASTE_FIELDS,
+  STUDENT_PASTE_TEMPLATE,
+  STUDENT_PASTE_SAMPLE,
+  type StudentPasteFieldDef,
+  formatParsedFieldValue,
+  parseStudentPasteText,
+} from '@/lib/studentPasteParser';
 import { STATUS_FIELD_META, useAdminErp } from './AdminErpContext';
 import { escapeHtml, openPrintableHtmlWindow, printStudentFeeReceipt } from './csvExport';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
@@ -95,12 +107,153 @@ export default function AdminRightDrawer() {
   } = useAdminErp();
 
   const [dossierTab, setDossierTab] = useState<'overview' | 'credentials' | 'finance'>('overview');
+  const [pastePanelOpen, setPastePanelOpen] = useState(false);
+  const [pasteRawText, setPasteRawText] = useState('');
+  const [showFormatKeys, setShowFormatKeys] = useState(false);
+  const [missingQueue, setMissingQueue] = useState<StudentPasteFieldDef[]>([]);
+  const [missingIndex, setMissingIndex] = useState(0);
+  const [missingDraft, setMissingDraft] = useState('');
+  const [pasteSummary, setPasteSummary] = useState<{ filled: number; skipped: number } | null>(null);
   const { exportingStudentId, downloadAllThreeForStudent, AllThreeExportHost } =
     useAllThreeCertificatesDownload();
 
   if (!rightPanel.isOpen) return null;
 
-  const closeDrawer = () => setRightPanel({ isOpen: false, type: null, title: '' });
+  const resetPasteWizard = () => {
+    setPastePanelOpen(false);
+    setPasteRawText('');
+    setShowFormatKeys(false);
+    setMissingQueue([]);
+    setMissingIndex(0);
+    setMissingDraft('');
+    setPasteSummary(null);
+  };
+
+  useEffect(() => {
+    if (!rightPanel.isOpen || rightPanel.type !== 'add-student') {
+      resetPasteWizard();
+    }
+  }, [rightPanel.isOpen, rightPanel.type]);
+
+  const applyPastedStudentText = (raw: string): boolean => {
+    const parsed = parseStudentPasteText(raw);
+    if (parsed.matchedLineCount === 0) {
+      return false;
+    }
+
+    setNewStudentForm(parsed.values);
+    setStepperStep(1);
+    setPastePanelOpen(false);
+    setPasteRawText(raw);
+
+    if (parsed.missingFields.length > 0) {
+      setMissingQueue(parsed.missingFields);
+      setMissingIndex(0);
+      setMissingDraft('');
+      setPasteSummary({ filled: parsed.matchedFields.length, skipped: 0 });
+      toast.info(
+        `Loaded ${parsed.matchedFields.length} fields. ${parsed.missingFields.length} field${parsed.missingFields.length > 1 ? 's' : ''} missing — fill or Skip Now.`
+      );
+    } else {
+      setMissingQueue([]);
+      setMissingIndex(0);
+      setMissingDraft('');
+      setPasteSummary({ filled: parsed.matchedFields.length, skipped: 0 });
+      toast.success(`All ${parsed.matchedFields.length} student details pasted cleanly!`);
+    }
+    return true;
+  };
+
+  const handlePasteButtonClick = async () => {
+    try {
+      if (navigator.clipboard?.readText) {
+        const clipText = await navigator.clipboard.readText();
+        if (clipText && applyPastedStudentText(clipText)) {
+          return;
+        }
+        if (clipText && clipText.trim()) {
+          setPasteRawText(clipText);
+        }
+      }
+    } catch {
+      /* clipboard read blocked or denied — open inline paste box */
+    }
+    setPastePanelOpen((prev) => !prev);
+  };
+
+  const advanceMissingQueue = (savedValue: string | null) => {
+    const currentField = missingQueue[missingIndex];
+    if (!currentField) return;
+
+    const nextFilled =
+      savedValue !== null
+        ? (pasteSummary?.filled || 0) + 1
+        : pasteSummary?.filled || 0;
+    const nextSkipped =
+      savedValue === null
+        ? (pasteSummary?.skipped || 0) + 1
+        : pasteSummary?.skipped || 0;
+
+    setNewStudentForm((prev: any) => ({
+      ...prev,
+      [currentField.key]: savedValue !== null ? savedValue : '',
+    }));
+
+    const nextIdx = missingIndex + 1;
+    if (nextIdx >= missingQueue.length) {
+      setMissingQueue([]);
+      setMissingIndex(0);
+      setMissingDraft('');
+      setPasteSummary({ filled: nextFilled, skipped: nextSkipped });
+      setStepperStep(1);
+      toast.success(
+        `Student details ready (${nextFilled} filled, ${nextSkipped} left empty to edit).`
+      );
+    } else {
+      setMissingIndex(nextIdx);
+      setMissingDraft('');
+      setPasteSummary({ filled: nextFilled, skipped: nextSkipped });
+    }
+  };
+
+  const handleSaveMissingField = () => {
+    const currentField = missingQueue[missingIndex];
+    if (!currentField) return;
+    const formatted = formatParsedFieldValue(currentField.key, missingDraft);
+    if (!formatted) {
+      toast.error(`Enter ${currentField.label} or click Skip Now to leave it empty.`);
+      return;
+    }
+    advanceMissingQueue(formatted);
+  };
+
+  const handleSkipMissingField = () => {
+    advanceMissingQueue(null);
+  };
+
+  const handleSkipAllMissingFields = () => {
+    const remaining = missingQueue.slice(missingIndex);
+    setNewStudentForm((prev: any) => {
+      const updated = { ...prev };
+      for (const field of remaining) {
+        updated[field.key] = '';
+      }
+      return updated;
+    });
+    const skippedCount = (pasteSummary?.skipped || 0) + remaining.length;
+    const filledCount = pasteSummary?.filled || 0;
+    setMissingQueue([]);
+    setMissingIndex(0);
+    setMissingDraft('');
+    setPasteSummary({ filled: filledCount, skipped: skippedCount });
+    setStepperStep(1);
+    toast.info(`Left ${remaining.length} missed fields empty — you can edit them anytime.`);
+  };
+
+  const closeDrawer = () => {
+    resetPasteWizard();
+    setRightPanel({ isOpen: false, type: null, title: '' });
+  };
 
   const isStudio =
     rightPanel.type === 'certificate-generator' ||
@@ -668,6 +821,243 @@ export default function AdminRightDrawer() {
 
               {/* ADD STUDENT */}
               {rightPanel.type === 'add-student' && (
+                <div className="space-y-3.5">
+                  {/* Direct Key: Value Paste Bar */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold text-slate-900">
+                          Quick Paste Details
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Paste <span className="font-mono font-semibold text-slate-700">KEY: value</span> format — name auto-capitalizes
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handlePasteButtonClick}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+                        >
+                          <ClipboardPaste size={13} />
+                          <span>Paste Details</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(STUDENT_PASTE_TEMPLATE, 'Paste Format Keys')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer transition"
+                          title="Copy blank Key: Value format"
+                        >
+                          <Copy size={12} />
+                          <span>Copy Format</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowFormatKeys((v) => !v)}
+                          className="inline-flex items-center justify-center p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer transition"
+                          title="View required & supported keys"
+                        >
+                          <HelpCircle size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {showFormatKeys && (
+                      <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                            Supported Keys (KEY: value)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(STUDENT_PASTE_SAMPLE, 'Sample Format')}
+                            className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
+                          >
+                            Copy Sample
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {STUDENT_PASTE_FIELDS.map((field) => (
+                            <span
+                              key={field.key}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                                field.required
+                                  ? 'bg-slate-900 text-white font-bold'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {field.pasteKey}
+                              {field.required ? ' *' : ''}
+                            </span>
+                          ))}
+                        </div>
+                        <pre className="text-[10px] leading-relaxed font-mono text-slate-600 bg-slate-50 rounded p-2 overflow-x-auto whitespace-pre-wrap">
+                          {STUDENT_PASTE_SAMPLE}
+                        </pre>
+                      </div>
+                    )}
+
+                    {pastePanelOpen && (
+                      <div className="space-y-2 pt-1">
+                        <textarea
+                          rows={5}
+                          value={pasteRawText}
+                          onChange={(e) => setPasteRawText(e.target.value)}
+                          onPaste={(e) => {
+                            const pasted = e.clipboardData?.getData('text') || '';
+                            if (pasted && applyPastedStudentText(pasted)) {
+                              e.preventDefault();
+                            }
+                          }}
+                          placeholder={`Paste details here, e.g.\nNAME: MIDHUN BHARATHI\nREGISTER NUMBER: 621525205064\nEMAIL: midhunbharathi62@gmail.com\nPHONE: 9361848954\nDEPARTMENT: IT`}
+                          className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-black/15"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPastePanelOpen(false)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!applyPastedStudentText(pasteRawText)) {
+                                toast.error('No matching KEY: value lines detected. Check format keys.');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-black hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                          >
+                            Apply Pasted Info
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {pasteSummary && missingQueue.length === 0 && (
+                      <div className="flex items-center justify-between text-[11px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-600">
+                        <span>
+                          Pasted <strong>{pasteSummary.filled}</strong> filled ·{' '}
+                          <strong>{pasteSummary.skipped}</strong> empty (editable below)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={resetPasteWizard}
+                          className="text-slate-400 hover:text-slate-700 font-semibold cursor-pointer"
+                        >
+                          Clear notice
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Interactive Missing Field Prompt */}
+                  {missingQueue.length > 0 && missingQueue[missingIndex] && (() => {
+                    const currentMissing = missingQueue[missingIndex];
+                    return (
+                      <div className="rounded-xl border-2 border-slate-900 bg-white p-3.5 shadow-sm space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase tracking-wide">
+                              Missed {missingIndex + 1} of {missingQueue.length}
+                            </span>
+                            <h4 className="text-sm font-extrabold text-slate-900 mt-1">
+                              Enter {currentMissing.label}
+                              {currentMissing.required && <span className="text-red-600"> *</span>}
+                            </h4>
+                            <p className="text-[11px] text-slate-500">
+                              Key <span className="font-mono font-semibold text-slate-700">{currentMissing.pasteKey}</span> was missing from pasted text. Fill it or click Skip Now to leave empty.
+                            </p>
+                          </div>
+                        </div>
+
+                        {currentMissing.inputType === 'gender' ? (
+                          <select
+                            value={missingDraft}
+                            onChange={(e) => setMissingDraft(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                          >
+                            <option value="">-- Select Gender --</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        ) : currentMissing.inputType === 'domain' ? (
+                          <div className="space-y-1.5">
+                            <select
+                              value={STANDARD_DOMAINS.includes(missingDraft) ? missingDraft : ''}
+                              onChange={(e) => setMissingDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                            >
+                              <option value="">-- Select Standard Domain --</option>
+                              {STANDARD_DOMAINS.map((d) => (
+                                <option key={d} value={d}>
+                                  {d}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              value={missingDraft}
+                              onChange={(e) => setMissingDraft(e.target.value)}
+                              placeholder="Or type custom domain"
+                              className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs"
+                            />
+                          </div>
+                        ) : (
+                          <input
+                            type={currentMissing.inputType === 'email' ? 'email' : currentMissing.inputType === 'date' ? 'date' : 'text'}
+                            autoFocus
+                            value={currentMissing.key === 'name' ? missingDraft.toUpperCase() : missingDraft}
+                            onChange={(e) =>
+                              setMissingDraft(
+                                currentMissing.key === 'name'
+                                  ? e.target.value.toUpperCase()
+                                  : e.target.value
+                              )
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveMissingField();
+                              }
+                            }}
+                            placeholder={currentMissing.placeholder}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold"
+                          />
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSaveMissingField}
+                            className="flex-1 py-2 px-3 rounded-xl bg-black hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                          >
+                            Save &amp; Next
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSkipMissingField}
+                            className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                          >
+                            <SkipForward size={13} />
+                            <span>Skip Now</span>
+                          </button>
+                          {missingQueue.length - missingIndex > 1 && (
+                            <button
+                              type="button"
+                              onClick={handleSkipAllMissingFields}
+                              className="py-2 px-2.5 rounded-xl text-slate-500 hover:text-slate-900 text-[11px] font-semibold cursor-pointer"
+                            >
+                              Skip All ({missingQueue.length - missingIndex})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                 <form onSubmit={handleEnrollStudent} className="space-y-3.5">
                   <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                     {[1, 2, 3].map((step) => (
@@ -697,9 +1087,19 @@ export default function AdminRightDrawer() {
                           required
                           value={newStudentForm.name}
                           onChange={(e) =>
-                            setNewStudentForm({ ...newStudentForm, name: e.target.value })
+                            setNewStudentForm({
+                              ...newStudentForm,
+                              name: e.target.value.toUpperCase(),
+                            })
                           }
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
+                          onBlur={(e) =>
+                            setNewStudentForm((prev: any) => ({
+                              ...prev,
+                              name: formatStudentName(e.target.value),
+                            }))
+                          }
+                          placeholder="FULL NAME IN CAPITAL"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold uppercase"
                         />
                       </div>
                       <div className="space-y-1">
@@ -787,11 +1187,18 @@ export default function AdminRightDrawer() {
                         }
                         className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
                       >
+                        <option value="">-- Select Internship Domain --</option>
                         {STANDARD_DOMAINS.map((d) => (
                           <option key={d} value={d}>
                             {d}
                           </option>
                         ))}
+                        {newStudentForm.domain &&
+                          !STANDARD_DOMAINS.includes(newStudentForm.domain) && (
+                            <option value={newStudentForm.domain}>
+                              {newStudentForm.domain}
+                            </option>
+                          )}
                       </select>
                       <div className="grid grid-cols-2 gap-2.5">
                         <input
@@ -815,12 +1222,13 @@ export default function AdminRightDrawer() {
                       </div>
                       <div className="grid grid-cols-2 gap-2.5">
                         <select
-                          value={(newStudentForm as any).gender || 'Male'}
+                          value={(newStudentForm as any).gender ?? ''}
                           onChange={(e) =>
                             setNewStudentForm({ ...newStudentForm, gender: e.target.value } as any)
                           }
                           className="w-full px-3 py-2 rounded-xl border border-slate-300"
                         >
+                          <option value="">-- Select Gender --</option>
                           <option value="Male">Male</option>
                           <option value="Female">Female</option>
                           <option value="Other">Other</option>
@@ -828,7 +1236,7 @@ export default function AdminRightDrawer() {
                         <input
                           type="text"
                           placeholder="Mode (e.g. Offline / Hybrid)"
-                          value={(newStudentForm as any).mode || 'Offline'}
+                          value={(newStudentForm as any).mode ?? ''}
                           onChange={(e) =>
                             setNewStudentForm({ ...newStudentForm, mode: e.target.value } as any)
                           }
@@ -928,6 +1336,7 @@ export default function AdminRightDrawer() {
                     </div>
                   )}
                 </form>
+                </div>
               )}
 
               {/* EDIT STUDENT */}

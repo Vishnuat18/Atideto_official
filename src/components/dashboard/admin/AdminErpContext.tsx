@@ -69,6 +69,7 @@ import {
   sortStudentsList,
 } from '@/lib/studentSorting';
 import { calculateDurationFromDates } from '@/constants/registrationOptions';
+import { formatStudentName } from '@/lib/nameFormatter';
 import {
   groupRegistrationsIntoBatches,
   groupStudentsIntoBatches,
@@ -724,10 +725,14 @@ export function AdminErpProvider({
     registerNumber: '',
     email: '',
     phone: '',
+    gender: 'Male',
     college: 'Mahendra College of Engineering',
     degree: 'B.Tech Information Technology',
+    department: '',
+    academicBatch: '',
     gradYear: '2027',
     domain: 'Full Stack Web Development',
+    mode: 'Offline',
     startDate: '2026-09-14',
     endDate: '2026-10-14',
     duration: '30 Days',
@@ -1867,19 +1872,15 @@ export function AdminErpProvider({
   const handleEnrollStudent = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      if (!newStudentForm.name.trim()) {
+      const formattedName = formatStudentName(newStudentForm.name);
+      if (!formattedName) {
         toast.error('Please enter the student full name');
         return;
       }
 
       const existingStudents = getStoredStudents();
       const providedRegister = String(newStudentForm.registerNumber || '').trim();
-      const newEmail = (
-        String(newStudentForm.email || '').trim() ||
-        `${String(newStudentForm.name || 'student')
-          .toLowerCase()
-          .replace(/[^a-z0-9]/g, '')}@gmail.com`
-      ).toLowerCase();
+      const newEmail = String(newStudentForm.email || '').trim().toLowerCase();
 
       if (providedRegister) {
         const duplicateRegister = existingStudents.some((s) =>
@@ -1919,46 +1920,65 @@ export function AdminErpProvider({
 
       const documentIds = generateUniqueDocumentIds(existingStudents);
       const createdAt = new Date().toISOString();
+      const cleanDomain = String(newStudentForm.domain || '').trim();
+      const cleanStartDate = String(newStudentForm.startDate || '').trim();
+      const cleanEndDate = String(newStudentForm.endDate || '').trim();
+      const cleanDuration =
+        String(newStudentForm.duration || '').trim() ||
+        (cleanStartDate && cleanEndDate
+          ? calculateDurationFromDates(cleanStartDate, cleanEndDate)
+          : '');
+      const rawFeeTotal = String(newStudentForm.feeTotal || '').trim();
+      const rawFeePaid = String(newStudentForm.feePaid || '').trim();
+      const parsedTotal = parseCurrencyNumber(rawFeeTotal);
+      const parsedPaid = parseCurrencyNumber(rawFeePaid);
+      const derivedPaymentStatus =
+        parsedTotal > 0
+          ? parsedPaid >= parsedTotal
+            ? 'Fully Paid'
+            : parsedPaid > 0
+            ? 'Partially Paid'
+            : 'Payment Due'
+          : newStudentForm.paymentStatus || 'Pending Admin Decision';
+
       const newRecord = {
         id: newId,
         studentId: newId,
-        registerNumber: newId,
-        name: String(newStudentForm.name || '').trim(),
+        registerNumber: providedRegister || newId,
+        name: formattedName,
         email: newEmail,
-        phone: String(newStudentForm.phone || '').trim() || '+91 98000 00000',
-        college: newStudentForm.college,
-        degree: newStudentForm.degree,
-        gradYear: newStudentForm.gradYear,
-        course: newStudentForm.domain,
-        domain: newStudentForm.domain,
-        startDate: newStudentForm.startDate || '2026-09-14',
-        endDate: newStudentForm.endDate || '2026-10-14',
-        duration:
-          newStudentForm.duration ||
-          calculateDurationFromDates(
-            newStudentForm.startDate || '2026-09-14',
-            newStudentForm.endDate || '2026-10-14'
-          ) ||
-          '30 Days',
+        phone: String(newStudentForm.phone || '').trim(),
+        gender: String((newStudentForm as any).gender || '').trim(),
+        college: String(newStudentForm.college || '').trim(),
+        degree: String(newStudentForm.degree || '').trim(),
+        department: String((newStudentForm as any).department || '').trim(),
+        academicBatch: String((newStudentForm as any).academicBatch || '').trim(),
+        gradYear: String(newStudentForm.gradYear || '').trim(),
+        mode: String((newStudentForm as any).mode || '').trim(),
+        course: cleanDomain,
+        domain: cleanDomain,
+        startDate: cleanStartDate,
+        endDate: cleanEndDate,
+        duration: cleanDuration,
         certId: documentIds.certId,
         offerNo: documentIds.offerNo,
         attendanceCertId: documentIds.attendanceCertId,
-        batch: '2026-MEC',
+        batch: String((newStudentForm as any).academicBatch || '').trim() || '2026-MEC',
         status: 'Verified Enrolled',
         internshipStatus: 'Active Industrial Track',
-        internshipDuration: newStudentForm.duration || '30 Days',
+        internshipDuration: cleanDuration,
         mentor: newStudentForm.mentor,
         attendance: 100,
         score: 95,
         enrolled: createdAt.slice(0, 10),
         createdAt,
-        feePaid: newStudentForm.feePaid || '₹0',
-        feeTotal: newStudentForm.feeTotal || 'To Be Decided by Admin',
-        paymentStatus: newStudentForm.paymentStatus || 'Pending Admin Decision',
-        tools: newStudentForm.domain.toLowerCase().includes('data')
+        feePaid: rawFeePaid || '₹0',
+        feeTotal: rawFeeTotal || 'To Be Decided by Admin',
+        paymentStatus: derivedPaymentStatus,
+        tools: cleanDomain.toLowerCase().includes('data')
           ? ['Python', 'SQL', 'Power BI', 'Pandas']
           : ['React', 'Node.js', 'Express', 'MongoDB'],
-        area: newStudentForm.domain.toLowerCase().includes('data')
+        area: cleanDomain.toLowerCase().includes('data')
           ? ['Data Analytics', 'BI Dashboards']
           : ['Full Stack', 'Web Development'],
       };
@@ -1979,10 +1999,14 @@ export function AdminErpProvider({
         registerNumber: '',
         email: '',
         phone: '',
+        gender: 'Male',
         college: 'Mahendra College of Engineering',
         degree: 'B.Tech Information Technology',
+        department: '',
+        academicBatch: '',
         gradYear: '2027',
         domain: 'Full Stack Web Development',
+        mode: 'Offline',
         startDate: '2026-09-14',
         endDate: '2026-10-14',
         duration: '30 Days',
