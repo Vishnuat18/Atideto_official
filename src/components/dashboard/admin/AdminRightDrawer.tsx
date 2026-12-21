@@ -117,8 +117,6 @@ export default function AdminRightDrawer() {
   const { exportingStudentId, downloadAllThreeForStudent, AllThreeExportHost } =
     useAllThreeCertificatesDownload();
 
-  if (!rightPanel.isOpen) return null;
-
   const resetPasteWizard = () => {
     setPastePanelOpen(false);
     setPasteRawText('');
@@ -134,6 +132,8 @@ export default function AdminRightDrawer() {
       resetPasteWizard();
     }
   }, [rightPanel.isOpen, rightPanel.type]);
+
+  if (!rightPanel.isOpen) return null;
 
   const applyPastedStudentText = (raw: string): boolean => {
     const parsed = parseStudentPasteText(raw);
