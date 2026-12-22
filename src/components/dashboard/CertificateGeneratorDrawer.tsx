@@ -32,9 +32,12 @@ import {
   Check,
   Save,
   Users,
-  QrCode
+  QrCode,
+  Mail,
+  Send
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { mailApi, MailApiError } from '@/lib/mailApi';
 import {
   exportElementToA4Pdf,
   exportElementToImage,
@@ -265,6 +268,19 @@ export function computeDaysBetweenDates(startStr: string, endStr: string): numbe
   return Math.max(1, Math.round(diffTime / (1000 * 60 * 60 * 24)));
 }
 
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to encode PDF attachment'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProps> = ({
   initialStudent,
   mode: initialMode = 'certificate',
@@ -422,6 +438,17 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
   const [isSavingDetails, setIsSavingDetails] = useState(false);
   const [isApplyingBatch, setIsApplyingBatch] = useState(false);
   const [showFullViewModal, setShowFullViewModal] = useState<boolean>(false);
+  const [showSendOfferModal, setShowSendOfferModal] = useState<boolean>(false);
+  const [sendOfferTargetEmail, setSendOfferTargetEmail] = useState<string>('');
+  const [sendOfferSubject, setSendOfferSubject] = useState<string>('');
+  const [sendOfferMessage, setSendOfferMessage] = useState<string>('');
+  const [sendOfferError, setSendOfferError] = useState<string>('');
+  const [isSendingSingleOffer, setIsSendingSingleOffer] = useState<boolean>(false);
+  const [sendOfferSuccessInfo, setSendOfferSuccessInfo] = useState<{
+    email: string;
+    offerNo: string;
+    sentAt: string;
+  } | null>(null);
 
   // Batch ZIP download state
   const [showBatchZipModal, setShowBatchZipModal] = useState<boolean>(false);
@@ -591,6 +618,7 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
     }
     const found = studentsList.find(s => s.id === id);
     if (found) {
+      setSendOfferSuccessInfo(null);
       populateStudentData(found);
       toast.success(`Loaded credentials for ${found.name}`);
     }
@@ -927,6 +955,117 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
         ? `Certificate placed on HOLD for ${studentName}. Withheld from student portal and public verification.`
         : `Certificate hold RELEASED for ${studentName}. Document is active.`
     );
+  };
+
+  // Open individual Offer Letter Zoho Mail dispatch dialog
+  const handleOpenSendOfferModal = () => {
+    if (isBatchAllMode || !selectedStudent) {
+      toast.error('Select a single student to send an individual Offer Letter.');
+      return;
+    }
+    const cleanName = studentName.trim() || 'Candidate';
+    const cleanOfferNo = offerLetterNo.trim() || `ATD-OFL-${new Date().getFullYear()}-0001`;
+    const cleanDomain = domain.trim() || 'Internship';
+    setSendOfferTargetEmail(String(studentEmail || '').trim());
+    setSendOfferSubject(`Internship Offer Letter (${cleanOfferNo}) – ${cleanName} | Atideto Technologies`);
+    setSendOfferMessage(
+      [
+        `We are pleased to offer you an internship position in ${cleanDomain} with Atideto Technologies (issued in association with Zyrflow Technologies Pvt. Ltd.).`,
+        '',
+        'Your official Internship Offer Letter is attached to this email as a PDF document. Please review the internship schedule and details below and retain the attached letter for your academic and college records.',
+      ].join('\n')
+    );
+    setSendOfferError('');
+    setShowSendOfferModal(true);
+  };
+
+  // Render live Offer Letter PDF and dispatch directly via Zoho SMTP for this individual candidate
+  const handleSendSingleOfferSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSendingSingleOffer) return;
+
+    const cleanEmail = String(sendOfferTargetEmail || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      const msg = 'Please enter a valid candidate email address.';
+      setSendOfferError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const targetEl = offerContainerRef.current;
+    if (!targetEl) {
+      const msg = 'Offer Letter preview canvas is not ready. Please try again.';
+      setSendOfferError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    try {
+      setIsSendingSingleOffer(true);
+      setSendOfferError('');
+
+      const pdfBlob = await renderElementToPdfBlob(targetEl, {
+        orientation: 'portrait',
+        canonicalWidth: 850,
+        canonicalHeight: 1202,
+        quality: 0.88,
+      });
+      const pdfBase64 = await blobToBase64(pdfBlob);
+      const safeName = studentName.trim().replace(/[^a-z0-9]+/gi, '_') || 'Candidate';
+      const safeOfferNo = (offerLetterNo || 'ATD-OFL').trim().replace(/[^a-z0-9_-]+/gi, '_');
+      const pdfFilename = `ATIDETO_Official_OfferLetter_${safeName}_${safeOfferNo}.pdf`;
+
+      await mailApi.sendOfferLetter({
+        studentName: studentName.trim(),
+        email: cleanEmail,
+        collegeName: collegeName.trim(),
+        domain: domain.trim(),
+        duration: duration.trim() || '30 Days',
+        startDate,
+        endDate,
+        mode: modeOfWork,
+        offerLetterNo: offerLetterNo.trim(),
+        issueDate,
+        salutation,
+        subject: sendOfferSubject.trim() || undefined,
+        message: sendOfferMessage.trim() || undefined,
+        pdfBase64,
+        pdfFilename,
+      });
+
+      const sentDateIso = new Date().toISOString().slice(0, 10);
+      setStudentEmail(cleanEmail);
+      const updates: Partial<StudentCohortRecord> = {
+        ...buildCurrentStudentUpdates(),
+        email: cleanEmail,
+        offerLetterStatus: 'sent',
+        offerLetterDate: sentDateIso,
+      };
+      await updateStudentInDb(selectedStudentId, updates).catch(() => false);
+      const refreshed = getStoredStudents().find((s) => s.id === selectedStudentId);
+      if (refreshed && onStudentUpdated) {
+        onStudentUpdated(refreshed);
+      }
+
+      setSendOfferSuccessInfo({
+        email: cleanEmail,
+        offerNo: offerLetterNo.trim(),
+        sentAt: sentDateIso,
+      });
+      setShowSendOfferModal(false);
+      toast.success(`Offer Letter (${offerLetterNo}) sent via Zoho Mail to ${cleanEmail}!`);
+    } catch (err) {
+      const msg =
+        err instanceof MailApiError
+          ? err.message
+          : err instanceof Error
+          ? err.message
+          : 'Failed to send Offer Letter email.';
+      setSendOfferError(msg);
+      toast.error(msg);
+    } finally {
+      setIsSendingSingleOffer(false);
+    }
   };
 
   // Dedicated isolated print handler
@@ -2467,6 +2606,39 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
                 <span>Official PDF</span>
               </button>
 
+              {activeDocMode === 'offer-letter' && (
+                <button
+                  type="button"
+                  disabled={
+                    isExporting ||
+                    isBatchProcessing ||
+                    isSendingSingleOffer ||
+                    isBatchAllMode ||
+                    !selectedStudent
+                  }
+                  onClick={handleOpenSendOfferModal}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                  title={
+                    isBatchAllMode
+                      ? 'Select an individual student to send Offer Letter by email'
+                      : 'Send this individual Official Offer Letter PDF via Zoho Mail'
+                  }
+                >
+                  {isSendingSingleOffer ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <Send size={13} />
+                  )}
+                  <span>
+                    {isSendingSingleOffer
+                      ? 'Sending...'
+                      : sendOfferSuccessInfo || selectedStudent?.offerLetterStatus === 'sent'
+                      ? 'Resend Offer Letter'
+                      : 'Send Offer Letter'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={isExporting || isBatchProcessing || Boolean(exportingAllThreeId) || isBatchAllMode || !selectedStudent}
@@ -2894,6 +3066,126 @@ export const CertificateGeneratorDrawer: React.FC<CertificateGeneratorDrawerProp
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Individual Offer Letter Email Dispatch Modal */}
+      {showSendOfferModal && (
+        <div
+          onClick={() => !isSendingSingleOffer && setShowSendOfferModal(false)}
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/55 p-3 sm:p-4 backdrop-blur-xs"
+        >
+          <form
+            onSubmit={handleSendSingleOfferSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-indigo-700">
+                  <Send size={11} />
+                  <span>Individual Offer Dispatch</span>
+                </div>
+                <h3 className="mt-1 text-base font-black text-slate-900">
+                  Send Offer Letter — {studentName}
+                </h3>
+                <p className="text-[11px] font-medium text-slate-500">
+                  Offer No: <span className="font-mono font-bold text-slate-700">{offerLetterNo}</span> · Official A4 PDF will be attached via Zoho Mail
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSendingSingleOffer}
+                onClick={() => setShowSendOfferModal(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              {(sendOfferSuccessInfo || selectedStudent?.offerLetterStatus === 'sent') && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800 flex items-center gap-2">
+                  <CheckCircle2 size={14} className="shrink-0" />
+                  <span>
+                    Previously sent
+                    {sendOfferSuccessInfo?.sentAt || selectedStudent?.offerLetterDate
+                      ? ` on ${sendOfferSuccessInfo?.sentAt || selectedStudent?.offerLetterDate}`
+                      : ''}
+                    . Sending now will deliver an updated PDF copy.
+                  </span>
+                </div>
+              )}
+
+              {sendOfferError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+                  {sendOfferError}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-extrabold uppercase text-slate-600 flex items-center gap-1.5">
+                  <Mail size={12} className="text-indigo-600" />
+                  <span>Candidate Email *</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={sendOfferTargetEmail}
+                  onChange={(e) => setSendOfferTargetEmail(e.target.value)}
+                  placeholder="candidate@example.com"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-extrabold uppercase text-slate-600">
+                  Email Subject
+                </label>
+                <input
+                  type="text"
+                  value={sendOfferSubject}
+                  onChange={(e) => setSendOfferSubject(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-extrabold uppercase text-slate-600">
+                  Message Body
+                </label>
+                <textarea
+                  rows={4}
+                  value={sendOfferMessage}
+                  onChange={(e) => setSendOfferMessage(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 font-medium text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={isSendingSingleOffer}
+                onClick={() => setShowSendOfferModal(false)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSendingSingleOffer || !sendOfferTargetEmail.trim()}
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                {isSendingSingleOffer ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Send size={13} />
+                )}
+                <span>{isSendingSingleOffer ? 'Generating & Sending...' : 'Send via Zoho Mail'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
