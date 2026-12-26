@@ -44,18 +44,22 @@ const { startMailWorker, dispatchMail } = require('./mail/sender.cjs');
 const { handleFinanceRoutes } = require('./finance/router.cjs');
 const { syncStudentsFeesToRtdb, syncAllMysqlFeesToRtdb } = require('./finance/studentFeeSync.cjs');
 const { handleQrRoutes } = require('./qrHandlers.cjs');
-const { calculateWorkingDays } = require('./attendanceHolidays.cjs');
+const { calculateWorkingDays, resolveStudentWorkingDays } = require('./attendanceHolidays.cjs');
 
-async function recomputeStudentsWorkingDays(p, studentIds) {
+async function recomputeStudentsWorkingDays(p, studentIds, options = {}) {
   if (!Array.isArray(studentIds) || studentIds.length === 0) return;
+  const force = Boolean(options.force);
   const placeholders = studentIds.map(() => '?').join(', ');
   const [rows] = await p.query(
-    `SELECT student_id, college, start_date, end_date, internship_duration, attendance
+    `SELECT student_id, college, start_date, end_date, internship_duration, attendance, holiday_calendar
      FROM students
      WHERE student_id IN (${placeholders}) OR CAST(id AS CHAR) IN (${placeholders})`,
     [...studentIds, ...studentIds]
   );
   for (const r of rows) {
+    if (!force && String(r.holiday_calendar || '').toUpperCase().trim() === 'CUSTOM') {
+      continue;
+    }
     const calc = calculateWorkingDays({
       startDate: r.start_date,
       endDate: r.end_date,
@@ -1521,23 +1525,20 @@ async function handleVerify(req, res, customPath) {
           if (r.area) parsedArea = typeof r.area === 'string' ? JSON.parse(r.area) : r.area;
         } catch {}
 
-        const workCalc = calculateWorkingDays({
+        const workCalc = resolveStudentWorkingDays({
           startDate: r.start_date,
           endDate: r.end_date,
           duration: r.internship_duration,
           collegeName: r.college,
           attendancePct: r.attendance,
+          totalWorkingDays: r.total_working_days,
+          presentDays: r.present_days,
+          holidayCalendar: r.holiday_calendar,
         });
         const resolvedEndDate = r.end_date || workCalc.endDate || r.issue_date || null;
-        const resolvedTotalWorkingDays = workCalc.hasValidRange
-          ? workCalc.totalWorkingDays
-          : (r.total_working_days ?? null);
-        const resolvedPresentDays = workCalc.hasValidRange
-          ? workCalc.presentDays
-          : (r.present_days ?? null);
-        const resolvedAttendancePct = workCalc.hasValidRange
-          ? workCalc.attendancePct
-          : (r.attendance !== null && r.attendance !== undefined ? Number(r.attendance) : 0);
+        const resolvedTotalWorkingDays = workCalc.totalWorkingDays || r.total_working_days || null;
+        const resolvedPresentDays = workCalc.totalWorkingDays > 0 ? workCalc.presentDays : (r.present_days ?? null);
+        const resolvedAttendancePct = workCalc.attendancePct;
 
         return sendJson(res, 200, {
           success: true,
@@ -1562,6 +1563,7 @@ async function handleVerify(req, res, customPath) {
             totalWorkingDays: resolvedTotalWorkingDays,
             presentDays: resolvedPresentDays,
             holidayCalendar: workCalc.calendarType,
+            customWorkingDays: workCalc.isCustom,
             holidayCalendarLabel: workCalc.calendarLabel,
             status: r.status,
             internshipStatus: r.internship_status || 'Active Industrial Track',
@@ -1592,6 +1594,7 @@ async function handleVerify(req, res, customPath) {
             totalWorkingDays: resolvedTotalWorkingDays,
             presentDays: resolvedPresentDays,
             holidayCalendar: workCalc.calendarType,
+            customWorkingDays: workCalc.isCustom,
             holidayCalendarLabel: workCalc.calendarLabel,
             grade: 'A+',
             certHold: !!r.cert_hold,
@@ -1607,12 +1610,15 @@ async function handleVerify(req, res, customPath) {
       );
       if (Array.isArray(certs) && certs.length > 0) {
         const c = certs[0];
-        const certCalc = calculateWorkingDays({
+        const certCalc = resolveStudentWorkingDays({
           startDate: c.start_date || c.issue_date,
           endDate: c.end_date || null,
           duration: c.duration,
           collegeName: c.college,
           attendancePct: 100,
+          totalWorkingDays: c.total_working_days,
+          presentDays: c.present_days,
+          holidayCalendar: c.holiday_calendar,
         });
         return sendJson(res, 200, {
           success: true,
@@ -1628,10 +1634,11 @@ async function handleVerify(req, res, customPath) {
             startDate: c.start_date || certCalc.startDate || c.issue_date,
             endDate: c.end_date || certCalc.endDate || c.issue_date,
             duration: c.duration,
-            attendance: certCalc.hasValidRange ? certCalc.attendancePct : 100,
-            totalWorkingDays: c.total_working_days ?? (certCalc.hasValidRange ? certCalc.totalWorkingDays : null),
-            presentDays: c.present_days ?? (certCalc.hasValidRange ? certCalc.presentDays : null),
-            holidayCalendar: c.holiday_calendar || certCalc.calendarType,
+            attendance: certCalc.attendancePct,
+            totalWorkingDays: certCalc.totalWorkingDays || c.total_working_days || null,
+            presentDays: certCalc.totalWorkingDays > 0 ? certCalc.presentDays : (c.present_days ?? null),
+            holidayCalendar: certCalc.calendarType,
+            customWorkingDays: certCalc.isCustom,
             certId: c.cert_id
           },
           certificate: {
@@ -1644,9 +1651,10 @@ async function handleVerify(req, res, customPath) {
             endDate: c.end_date || certCalc.endDate || c.issue_date,
             issueDate: c.issue_date,
             duration: c.duration,
-            totalWorkingDays: c.total_working_days ?? (certCalc.hasValidRange ? certCalc.totalWorkingDays : null),
-            presentDays: c.present_days ?? (certCalc.hasValidRange ? certCalc.presentDays : null),
-            holidayCalendar: c.holiday_calendar || certCalc.calendarType,
+            totalWorkingDays: certCalc.totalWorkingDays || c.total_working_days || null,
+            presentDays: certCalc.totalWorkingDays > 0 ? certCalc.presentDays : (c.present_days ?? null),
+            holidayCalendar: certCalc.calendarType,
+            customWorkingDays: certCalc.isCustom,
             grade: c.grade,
             verifyUrl: c.verify_url
           }
@@ -2127,12 +2135,16 @@ async function handleStudentsPost(req, res) {
     const startDateInput = d.startDate || '2026-10-25';
     const durationInput = d.duration || d.internshipDuration || '3 Months';
     const attendanceInput = d.attendance !== undefined ? Number(d.attendance) : 100;
-    const workCalc = calculateWorkingDays({
+    const workCalc = resolveStudentWorkingDays({
       startDate: startDateInput,
       endDate: d.endDate || null,
       duration: durationInput,
       collegeName: normCol,
       attendancePct: attendanceInput,
+      totalWorkingDays: d.totalWorkingDays,
+      presentDays: d.presentDays,
+      holidayCalendar: d.holidayCalendar,
+      customWorkingDays: d.customWorkingDays,
     });
     const endDateInput = d.endDate || (workCalc.hasValidRange ? workCalc.endDate : null);
 
@@ -2191,12 +2203,8 @@ async function handleStudentsPost(req, res) {
         durationInput,
         d.mentor || 'Karthik Ramanathan (AI & Web Lead)',
         attendanceInput,
-        d.totalWorkingDays !== undefined && Number(d.totalWorkingDays) > 0
-          ? Math.round(Number(d.totalWorkingDays))
-          : (workCalc.hasValidRange ? workCalc.totalWorkingDays : null),
-        d.presentDays !== undefined && Number(d.presentDays) >= 0
-          ? Math.round(Number(d.presentDays))
-          : (workCalc.hasValidRange ? workCalc.presentDays : null),
+        workCalc.totalWorkingDays > 0 ? workCalc.totalWorkingDays : null,
+        workCalc.totalWorkingDays > 0 ? workCalc.presentDays : null,
         workCalc.calendarType,
         d.score !== undefined ? Number(d.score) : 95,
         d.enrolledDate || formatIstDate(),
@@ -2282,15 +2290,32 @@ function buildStudentUpdateClauses(d) {
   }
   if (d.mentor !== undefined) { setClauses.push('mentor = ?'); params.push(d.mentor); }
   if (d.attendance !== undefined) { setClauses.push('attendance = ?'); params.push(Number(d.attendance) || 0); }
-  if (d.totalWorkingDays !== undefined && Number(d.totalWorkingDays) > 0) {
-    setClauses.push('total_working_days = ?');
-    params.push(Math.round(Number(d.totalWorkingDays)));
+  const isCustomExplicit =
+    d.customWorkingDays === true || String(d.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM';
+  const clearsCustomExplicit = d.customWorkingDays === false;
+
+  if (!clearsCustomExplicit) {
+    if (d.totalWorkingDays !== undefined && Number(d.totalWorkingDays) > 0) {
+      setClauses.push('total_working_days = ?');
+      params.push(Math.max(1, Math.round(Number(d.totalWorkingDays))));
+    }
+    if (d.presentDays !== undefined && Number(d.presentDays) >= 0) {
+      const safeTotal =
+        d.totalWorkingDays !== undefined && Number(d.totalWorkingDays) > 0
+          ? Math.max(1, Math.round(Number(d.totalWorkingDays)))
+          : null;
+      const clampedPresent =
+        safeTotal !== null
+          ? Math.min(safeTotal, Math.max(0, Math.round(Number(d.presentDays))))
+          : Math.max(0, Math.round(Number(d.presentDays)));
+      setClauses.push('present_days = ?');
+      params.push(clampedPresent);
+    }
   }
-  if (d.presentDays !== undefined && Number(d.presentDays) >= 0) {
-    setClauses.push('present_days = ?');
-    params.push(Math.round(Number(d.presentDays)));
-  }
-  if (d.holidayCalendar !== undefined && d.holidayCalendar) {
+  if (isCustomExplicit) {
+    setClauses.push('holiday_calendar = ?');
+    params.push('CUSTOM');
+  } else if (d.holidayCalendar !== undefined && d.holidayCalendar) {
     setClauses.push('holiday_calendar = ?');
     params.push(String(d.holidayCalendar).slice(0, 50));
   }
@@ -2333,8 +2358,13 @@ async function handleStudentsPut(req, res, studentId) {
       d.college !== undefined ||
       d.duration !== undefined ||
       d.internshipDuration !== undefined ||
-      d.attendance !== undefined;
-    if (scheduleChanged && d.totalWorkingDays === undefined && d.presentDays === undefined) {
+      d.attendance !== undefined ||
+      d.customWorkingDays === false;
+    const isSettingCustom =
+      d.customWorkingDays === true || String(d.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM';
+    if (d.customWorkingDays === false) {
+      await recomputeStudentsWorkingDays(p, [studentId], { force: true });
+    } else if (scheduleChanged && !isSettingCustom && d.totalWorkingDays === undefined && d.presentDays === undefined) {
       await recomputeStudentsWorkingDays(p, [studentId]);
     }
 
@@ -2376,8 +2406,19 @@ async function handleStudentsBulkPut(req, res) {
       bulkUpdates.college !== undefined ||
       bulkUpdates.duration !== undefined ||
       bulkUpdates.internshipDuration !== undefined ||
-      bulkUpdates.attendance !== undefined;
-    if (bulkScheduleChanged && bulkUpdates.totalWorkingDays === undefined && bulkUpdates.presentDays === undefined) {
+      bulkUpdates.attendance !== undefined ||
+      bulkUpdates.customWorkingDays === false;
+    const isBulkSettingCustom =
+      bulkUpdates.customWorkingDays === true ||
+      String(bulkUpdates.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM';
+    if (bulkUpdates.customWorkingDays === false) {
+      await recomputeStudentsWorkingDays(p, ids, { force: true });
+    } else if (
+      bulkScheduleChanged &&
+      !isBulkSettingCustom &&
+      bulkUpdates.totalWorkingDays === undefined &&
+      bulkUpdates.presentDays === undefined
+    ) {
       await recomputeStudentsWorkingDays(p, ids);
     }
 

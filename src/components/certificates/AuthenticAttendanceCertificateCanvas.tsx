@@ -3,7 +3,7 @@ import background2Img from '@/assets/certificates/background2.webp';
 import atidetoSealImg from '@/assets/certificates/atideto-seal.webp';
 import { CertificateBrandLockup } from './CertificateBrandLockup';
 import { formatDurationLabel } from '@/constants/registrationOptions';
-import { calculateWorkingDays, formatPctLabel } from '@/lib/attendanceWorkingDays';
+import { resolveStudentWorkingDays, formatPctLabel } from '@/lib/attendanceWorkingDays';
 
 export interface AuthenticAttendanceData {
   studentName: string;
@@ -18,6 +18,8 @@ export interface AuthenticAttendanceData {
   totalWorkingDays?: number;
   presentDays?: number;
   attendancePct?: number | string;
+  holidayCalendar?: string;
+  customWorkingDays?: boolean;
   certId: string;
   issueDate: string;
 }
@@ -63,31 +65,32 @@ export const AuthenticAttendanceCertificateCanvas: React.FC<AuthenticAttendanceC
   const effSealSize = sealSize;
   const department = data.department || 'B.E Computer Science & Engineering';
   const formattedDuration = formatDurationLabel(data.duration, '30 Days');
-  const autoCalc = calculateWorkingDays({
+  const explicitTotal =
+    data.totalWorkingDays !== undefined && data.totalWorkingDays > 0
+      ? data.totalWorkingDays
+      : data.totalDays !== undefined && data.totalDays > 0
+      ? data.totalDays
+      : undefined;
+  const resolvedCalc = resolveStudentWorkingDays({
     startDate: data.startDate,
     endDate: data.endDate,
     duration: data.duration,
     collegeName: data.collegeName,
     attendancePct: data.attendancePct,
+    totalWorkingDays: explicitTotal,
     presentDays: data.presentDays,
+    holidayCalendar: data.holidayCalendar ?? (explicitTotal !== undefined ? 'CUSTOM' : undefined),
+    customWorkingDays: data.customWorkingDays ?? explicitTotal !== undefined,
   });
-  const totalWorkingDays =
-    data.totalWorkingDays !== undefined && data.totalWorkingDays > 0
-      ? data.totalWorkingDays
-      : data.totalDays !== undefined && data.totalDays > 0
-      ? data.totalDays
-      : autoCalc.totalWorkingDays;
-  const presentDays =
-    data.presentDays !== undefined && data.presentDays >= 0
-      ? Math.min(totalWorkingDays, data.presentDays)
-      : Math.min(totalWorkingDays, autoCalc.presentDays);
+  const totalWorkingDays = resolvedCalc.totalWorkingDays;
+  const presentDays = resolvedCalc.presentDays;
   const attendancePct =
     data.attendancePct !== undefined && data.attendancePct !== ''
       ? typeof data.attendancePct === 'string' && data.attendancePct.endsWith('%')
         ? data.attendancePct
         : `${data.attendancePct}%`
       : formatPctLabel(totalWorkingDays > 0 ? (presentDays / totalWorkingDays) * 100 : 0);
-  const effectiveEndDate = data.endDate || autoCalc.endDate || data.startDate;
+  const effectiveEndDate = data.endDate || resolvedCalc.endDate || data.startDate;
 
   return (
     <div

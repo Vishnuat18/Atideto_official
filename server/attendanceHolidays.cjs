@@ -348,6 +348,109 @@ function calculateWorkingDays({
   };
 }
 
+function resolveStudentWorkingDays(input = {}) {
+  const effectiveCollege = input.collegeName ?? input.college;
+  const effectiveAttendance = input.attendancePct ?? input.attendance;
+  const autoCalc = calculateWorkingDays({
+    startDate: input.startDate,
+    endDate: input.endDate,
+    duration: input.duration,
+    collegeName: effectiveCollege,
+    attendancePct: effectiveAttendance,
+    presentDays: input.presentDays,
+  });
+
+  const savedTotal =
+    input.totalWorkingDays !== undefined &&
+    input.totalWorkingDays !== null &&
+    Number.isFinite(Number(input.totalWorkingDays))
+      ? Math.round(Number(input.totalWorkingDays))
+      : 0;
+  const hasCustomFlag =
+    Boolean(input.customWorkingDays) ||
+    String(input.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM';
+
+  if (hasCustomFlag && savedTotal > 0) {
+    const resolvedTotal = Math.max(1, savedTotal);
+    const savedPresent =
+      input.presentDays !== undefined &&
+      input.presentDays !== null &&
+      String(input.presentDays).trim() !== '' &&
+      Number.isFinite(Number(input.presentDays))
+        ? Math.round(Number(input.presentDays))
+        : null;
+
+    let resolvedPresent = resolvedTotal;
+    if (savedPresent !== null && savedPresent >= 0) {
+      resolvedPresent = Math.min(resolvedTotal, Math.max(0, savedPresent));
+    } else {
+      const parsedPct =
+        effectiveAttendance !== undefined &&
+        effectiveAttendance !== null &&
+        String(effectiveAttendance).trim() !== ''
+          ? parseFloat(String(effectiveAttendance).replace('%', ''))
+          : NaN;
+      if (Number.isFinite(parsedPct)) {
+        const clampedPct = Math.min(100, Math.max(0, parsedPct));
+        resolvedPresent = Math.min(
+          resolvedTotal,
+          Math.max(0, Math.round((resolvedTotal * clampedPct) / 100))
+        );
+      }
+    }
+
+    const resolvedPct = formatPctNumber(
+      resolvedTotal > 0 ? (resolvedPresent / resolvedTotal) * 100 : 0
+    );
+
+    return {
+      ...autoCalc,
+      calendarType: 'CUSTOM',
+      isCustom: true,
+      totalWorkingDays: resolvedTotal,
+      presentDays: resolvedPresent,
+      attendancePct: resolvedPct,
+      attendancePctLabel: formatPctLabel(resolvedPct),
+      autoTotalWorkingDays: autoCalc.totalWorkingDays,
+      autoPresentDays: autoCalc.presentDays,
+      autoCalendarType: autoCalc.calendarType,
+    };
+  }
+
+  const resolvedTotal = autoCalc.hasValidRange
+    ? autoCalc.totalWorkingDays
+    : Math.max(0, savedTotal);
+  const savedPresent =
+    input.presentDays !== undefined &&
+    input.presentDays !== null &&
+    Number.isFinite(Number(input.presentDays))
+      ? Math.round(Number(input.presentDays))
+      : 0;
+  const resolvedPresent = autoCalc.hasValidRange
+    ? autoCalc.presentDays
+    : Math.min(resolvedTotal, Math.max(0, savedPresent));
+  const fallbackPct =
+    resolvedTotal > 0
+      ? formatPctNumber((resolvedPresent / resolvedTotal) * 100)
+      : Number.isFinite(Number(effectiveAttendance))
+      ? formatPctNumber(Math.min(100, Math.max(0, Number(effectiveAttendance))))
+      : 100;
+  const resolvedPct = autoCalc.hasValidRange ? autoCalc.attendancePct : fallbackPct;
+
+  return {
+    ...autoCalc,
+    calendarType: autoCalc.calendarType,
+    isCustom: false,
+    totalWorkingDays: resolvedTotal,
+    presentDays: resolvedPresent,
+    attendancePct: resolvedPct,
+    attendancePctLabel: formatPctLabel(resolvedPct),
+    autoTotalWorkingDays: autoCalc.totalWorkingDays,
+    autoPresentDays: autoCalc.presentDays,
+    autoCalendarType: autoCalc.calendarType,
+  };
+}
+
 module.exports = {
   holidayData,
   parseFlexibleDateToUtc,
@@ -356,4 +459,5 @@ module.exports = {
   isTamilNaduCollege,
   getHolidaysForYear,
   calculateWorkingDays,
+  resolveStudentWorkingDays,
 };

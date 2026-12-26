@@ -1,5 +1,6 @@
 // Shared Certificate & Student Registry Store
 // Guarantees 1:1 consistent IDs across Admin ERP, Student Portal, and Public Verification.
+import { resolveStudentWorkingDays } from './attendanceWorkingDays';
 
 export interface StudentCohortRecord {
   id: string;
@@ -29,6 +30,7 @@ export interface StudentCohortRecord {
   totalWorkingDays?: number;
   presentDays?: number;
   holidayCalendar?: string;
+  customWorkingDays?: boolean;
   score: number;
   feePaid: string;
   feeTotal: string;
@@ -2147,12 +2149,62 @@ export function bulkUpdateStudentsInRegistry(
   if (!ids || ids.length === 0) return current;
   const idSet = new Set(ids.map(i => i.trim().toLowerCase()));
 
+  const scheduleAffectingUpdate =
+    updates.startDate !== undefined ||
+    updates.endDate !== undefined ||
+    updates.duration !== undefined ||
+    updates.college !== undefined ||
+    updates.attendance !== undefined ||
+    updates.customWorkingDays !== undefined;
+  const setsCustomOverride =
+    updates.customWorkingDays === true ||
+    String(updates.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM';
+  const clearsCustomOverride = updates.customWorkingDays === false;
+
   const next = current.map(st => {
     const stId = (st.id || '').trim().toLowerCase();
     const stStudentId = (st.studentId || '').trim().toLowerCase();
     const isMatch = idSet.has(stId) || idSet.has(stStudentId);
     if (!isMatch) return st;
-    return { ...st, ...updates };
+
+    const merged = { ...st, ...updates };
+    if (setsCustomOverride) {
+      merged.holidayCalendar = 'CUSTOM';
+      merged.customWorkingDays = true;
+      return merged;
+    }
+
+    if (clearsCustomOverride) {
+      merged.customWorkingDays = false;
+    }
+
+    const stAlreadyCustom =
+      !clearsCustomOverride &&
+      (Boolean(st.customWorkingDays) ||
+        String(st.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM');
+
+    if (
+      scheduleAffectingUpdate &&
+      !stAlreadyCustom &&
+      updates.totalWorkingDays === undefined &&
+      updates.presentDays === undefined
+    ) {
+      const calc = resolveStudentWorkingDays({
+        startDate: merged.startDate,
+        endDate: merged.endDate,
+        duration: merged.duration,
+        collegeName: merged.college,
+        attendancePct: merged.attendance ?? 100,
+      });
+      if (calc.hasValidRange) {
+        merged.totalWorkingDays = calc.totalWorkingDays;
+        merged.presentDays = calc.presentDays;
+        merged.holidayCalendar = calc.calendarType;
+        merged.customWorkingDays = false;
+      }
+    }
+
+    return merged;
   });
 
   saveStoredStudents(next);

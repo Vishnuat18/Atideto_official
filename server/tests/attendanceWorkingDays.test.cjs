@@ -7,6 +7,7 @@ const {
   parseFlexibleDateToUtc,
   formatUtcDateIso,
   calculateWorkingDays,
+  resolveStudentWorkingDays,
 } = require('../attendanceHolidays.cjs');
 
 test('isTamilNaduCollege accurately detects TN colleges without false positives', () => {
@@ -215,4 +216,52 @@ test('clamping, reversed dates, and unverified future years behave safely', () =
   assert.deepEqual(future.unverifiedYears, [2028]);
   // Fixed statutory holidays in Jan 2028 for TN: Jan 1 (Sat) and Jan 26 (Wed)
   assert.deepEqual(future.holidaysExcluded.map((h) => h.date), ['2028-01-01', '2028-01-26']);
+});
+
+test('resolveStudentWorkingDays defaults to holiday calculation and honors explicit CUSTOM overrides', () => {
+  // Default / non-custom ignores stale saved working days and uses holiday schedule (14 working days)
+  const autoMode = resolveStudentWorkingDays({
+    startDate: '2026-11-28',
+    endDate: '2026-12-14',
+    collegeName: 'Mahendra College of Engineering',
+    attendancePct: 100,
+    totalWorkingDays: 26,
+    presentDays: 26,
+    holidayCalendar: 'TN_GO',
+  });
+  assert.equal(autoMode.isCustom, false);
+  assert.equal(autoMode.calendarType, 'TN_GO');
+  assert.equal(autoMode.totalWorkingDays, 14);
+  assert.equal(autoMode.presentDays, 14);
+  assert.equal(autoMode.attendancePctLabel, '100%');
+
+  // Explicit CUSTOM override lets admin set higher total & custom attended working days cleanly
+  const customHigher = resolveStudentWorkingDays({
+    startDate: '2026-11-28',
+    endDate: '2026-12-14',
+    collegeName: 'Mahendra College of Engineering',
+    totalWorkingDays: 20,
+    presentDays: 18,
+    holidayCalendar: 'CUSTOM',
+  });
+  assert.equal(customHigher.isCustom, true);
+  assert.equal(customHigher.calendarType, 'CUSTOM');
+  assert.equal(customHigher.totalWorkingDays, 20);
+  assert.equal(customHigher.presentDays, 18);
+  assert.equal(customHigher.attendancePctLabel, '90%');
+  assert.equal(customHigher.autoTotalWorkingDays, 14);
+
+  // Custom flag with lower working days & clamping present <= total
+  const customLowerClamped = resolveStudentWorkingDays({
+    startDate: '2026-11-28',
+    endDate: '2026-12-14',
+    collegeName: 'Mahendra College of Engineering',
+    totalWorkingDays: 12,
+    presentDays: 15,
+    customWorkingDays: true,
+  });
+  assert.equal(customLowerClamped.isCustom, true);
+  assert.equal(customLowerClamped.totalWorkingDays, 12);
+  assert.equal(customLowerClamped.presentDays, 12);
+  assert.equal(customLowerClamped.attendancePctLabel, '100%');
 });

@@ -51,7 +51,7 @@ import {
   getVerificationUrl 
 } from '@/lib/certificateStore';
 import { verifyCertificateFromDb } from '@/lib/api';
-import { calculateWorkingDays } from '@/lib/attendanceWorkingDays';
+import { resolveStudentWorkingDays } from '@/lib/attendanceWorkingDays';
 import { toast } from 'sonner';
 
 // Assets
@@ -686,22 +686,17 @@ export default function StudentVerify() {
   const attendanceData: AuthenticAttendanceData | undefined = certificateData
     ? (() => {
         const rawAttendance = Number(certificateData.attendance);
-        const workCalc = calculateWorkingDays({
+        const workCalc = resolveStudentWorkingDays({
           startDate: certificateData.startDate,
           endDate: certificateData.endDate || null,
           duration: certificateData.duration,
           collegeName: certificateData.college,
           attendancePct: Number.isFinite(rawAttendance) && rawAttendance > 0 ? rawAttendance : 100,
+          totalWorkingDays: certificateData.totalWorkingDays,
+          presentDays: certificateData.presentDays,
+          holidayCalendar: certificateData.holidayCalendar,
+          customWorkingDays: certificateData.customWorkingDays,
         });
-        const totalWorkingDays = workCalc.hasValidRange
-          ? workCalc.totalWorkingDays
-          : Number(certificateData.totalWorkingDays || 0);
-        const presentDays = workCalc.hasValidRange
-          ? workCalc.presentDays
-          : Number(certificateData.presentDays || 0);
-        const attendancePct = workCalc.hasValidRange
-          ? workCalc.attendancePctLabel
-          : `${Number.isFinite(rawAttendance) ? rawAttendance : 0}%`;
         return {
           studentName: certificateData.name,
           collegeName: certificateData.college,
@@ -711,10 +706,12 @@ export default function StudentVerify() {
           duration: certificateData.duration,
           startDate: certificateData.startDate,
           endDate: certificateData.endDate || workCalc.endDate || certificateData.startDate,
-          totalDays: totalWorkingDays,
-          totalWorkingDays,
-          presentDays,
-          attendancePct,
+          totalDays: workCalc.totalWorkingDays,
+          totalWorkingDays: workCalc.totalWorkingDays,
+          presentDays: workCalc.presentDays,
+          attendancePct: workCalc.attendancePctLabel,
+          holidayCalendar: workCalc.calendarType,
+          customWorkingDays: workCalc.isCustom,
           certId: certificateData.attendanceCertId || certificateData.certId,
           issueDate: certificateData.attendanceCertificateDate || certificateData.issueDate || certificateData.endDate || workCalc.endDate || certificateData.startDate
         };

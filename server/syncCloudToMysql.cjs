@@ -5,7 +5,7 @@ const {
   derivePaymentStatus,
   formatIstDate,
 } = require('./finance/money.cjs');
-const { calculateWorkingDays } = require('./attendanceHolidays.cjs');
+const { resolveStudentWorkingDays } = require('./attendanceHolidays.cjs');
 
 const RTDB_BASE =
   (process.env.VITE_FIREBASE_DATABASE_URL || 'https://nitha-8f9f4-default-rtdb.firebaseio.com').replace(/\/+$/, '') +
@@ -281,12 +281,16 @@ async function syncCloudToMysql(pool, { force = false } = {}) {
           const feeTotalLabel = assignedPaise !== null ? formatPaiseToInr(assignedPaise) : 'To Be Decided by Admin';
           const payStatus = derivePaymentStatus({ assignedFeePaise: assignedPaise, paidAmountPaise: paidPaise, feeWaived: false });
 
-          const syncWorkCalc = calculateWorkingDays({
+          const syncWorkCalc = resolveStudentWorkingDays({
             startDate: s.startDate || '2026-09-14',
             endDate: s.endDate || '2026-10-14',
             duration: s.duration || '30 Days',
             collegeName: s.college || '',
             attendancePct: Number(s.attendance ?? 100),
+            totalWorkingDays: s.totalWorkingDays,
+            presentDays: s.presentDays,
+            holidayCalendar: s.holidayCalendar,
+            customWorkingDays: s.customWorkingDays,
           });
           await pool.query(
             `INSERT IGNORE INTO students (
@@ -323,8 +327,8 @@ async function syncCloudToMysql(pool, { force = false } = {}) {
               clipStr(s.duration || '30 Days', 50),
               clipStr(s.mentor || 'Atideto Internship Team', 255),
               Number(s.attendance ?? 100),
-              syncWorkCalc.hasValidRange ? syncWorkCalc.totalWorkingDays : null,
-              syncWorkCalc.hasValidRange ? syncWorkCalc.presentDays : null,
+              syncWorkCalc.totalWorkingDays > 0 ? syncWorkCalc.totalWorkingDays : null,
+              syncWorkCalc.totalWorkingDays > 0 ? syncWorkCalc.presentDays : null,
               syncWorkCalc.calendarType,
               Number(s.score ?? 95),
               formatIstDate(),

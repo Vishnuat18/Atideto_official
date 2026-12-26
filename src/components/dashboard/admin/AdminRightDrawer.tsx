@@ -56,6 +56,7 @@ import {
 } from '@/constants/internshipDomains';
 import { useAllThreeCertificatesDownload } from '@/components/certificates/useAllThreeCertificatesDownload';
 import { getStudentDueAmount } from '@/lib/studentSorting';
+import { calculateWorkingDays } from '@/lib/attendanceWorkingDays';
 import { formatStudentName } from '@/lib/nameFormatter';
 import {
   STUDENT_PASTE_FIELDS,
@@ -1346,8 +1347,34 @@ export default function AdminRightDrawer() {
                     e.preventDefault();
                     const original = students.find((s) => s.id === editStudentForm.id);
                     const { feePaid, feeTotal, paymentStatus, assignedFeePaise, paidAmountPaise, feeWaived, feeVersion, ...profileFields } = editStudentForm;
+                    const wasCustomWorkingDays =
+                      Boolean(original?.customWorkingDays) ||
+                      String(original?.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM';
+                    const scheduleEditedInDrawer =
+                      String(profileFields.startDate || '') !== String(original?.startDate || '') ||
+                      String(profileFields.endDate || '') !== String(original?.endDate || '') ||
+                      String(profileFields.duration || '') !== String(original?.duration || '') ||
+                      String(profileFields.college || '') !== String(original?.college || '');
+                    const recomputedSchedule =
+                      !wasCustomWorkingDays && scheduleEditedInDrawer
+                        ? calculateWorkingDays({
+                            startDate: profileFields.startDate,
+                            endDate: profileFields.endDate,
+                            duration: profileFields.duration,
+                            collegeName: profileFields.college,
+                            attendancePct: profileFields.attendance ?? 100,
+                          })
+                        : null;
                     const profilePayload = {
                       ...profileFields,
+                      ...(recomputedSchedule && recomputedSchedule.hasValidRange
+                        ? {
+                            totalWorkingDays: recomputedSchedule.totalWorkingDays,
+                            presentDays: recomputedSchedule.presentDays,
+                            holidayCalendar: recomputedSchedule.calendarType,
+                            customWorkingDays: false,
+                          }
+                        : {}),
                       course: editStudentForm.domain || editStudentForm.course,
                       issueDate: editStudentForm.issueDate || editStudentForm.endDate || editStudentForm.startDate || '',
                     };

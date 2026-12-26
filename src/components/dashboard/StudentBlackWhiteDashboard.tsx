@@ -51,7 +51,7 @@ import atidetoWordmark from '@/assets/atideto/atideto.png';
 import atidetoLogo from '@/assets/atideto/email-logo.png';
 import { toast } from 'sonner';
 import { getStudentsFromDb, subscribeToCloudSync } from '@/lib/api';
-import { calculateWorkingDays } from '@/lib/attendanceWorkingDays';
+import { resolveStudentWorkingDays } from '@/lib/attendanceWorkingDays';
 import { preloadCertificateAssets } from '@/lib/certificateAssets';
 import { 
   getStoredStudents, 
@@ -2164,12 +2164,16 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                         )}
 
                         {studentSelectedDoc === 'attendance' && (() => {
-                          const attCalc = calculateWorkingDays({
+                          const attCalc = resolveStudentWorkingDays({
                             startDate: studentProfile?.startDate || '2026-09-14',
                             endDate: studentProfile?.endDate,
                             duration: studentProfile?.duration || '30 Days',
                             collegeName: studentProfile?.college || 'Mahendra College of Engineering',
                             attendancePct: studentProfile?.attendance ?? 100,
+                            totalWorkingDays: studentProfile?.totalWorkingDays,
+                            presentDays: studentProfile?.presentDays,
+                            holidayCalendar: studentProfile?.holidayCalendar,
+                            customWorkingDays: studentProfile?.customWorkingDays,
                           });
                           return (
                             <AuthenticAttendanceCertificateCanvas
@@ -2183,10 +2187,12 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                                 duration: studentProfile?.duration || '30 Days',
                                 startDate: studentProfile?.startDate || '2026-09-14',
                                 endDate: studentProfile?.endDate || attCalc.endDate || '2026-10-14',
-                                totalDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
-                                totalWorkingDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
-                                presentDays: attCalc.hasValidRange ? attCalc.presentDays : (studentProfile?.presentDays ?? 0),
-                                attendancePct: attCalc.hasValidRange ? attCalc.attendancePctLabel : `${studentProfile?.attendance ?? 100}%`,
+                                totalDays: attCalc.totalWorkingDays,
+                                totalWorkingDays: attCalc.totalWorkingDays,
+                                presentDays: attCalc.presentDays,
+                                attendancePct: attCalc.attendancePctLabel,
+                                holidayCalendar: attCalc.calendarType,
+                                customWorkingDays: attCalc.isCustom,
                                 certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
                                 issueDate: studentProfile?.issueDate || '2026-10-14'
                               }}
@@ -3146,12 +3152,16 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
               mode: 'Offline'
             }}
             attendanceData={(() => {
-              const attCalc = calculateWorkingDays({
+              const attCalc = resolveStudentWorkingDays({
                 startDate: studentProfile?.startDate || '2026-09-14',
                 endDate: studentProfile?.endDate,
                 duration: studentProfile?.duration || '30 Days',
                 collegeName: studentProfile?.college || 'Mahendra College of Engineering',
                 attendancePct: studentProfile?.attendance ?? 100,
+                totalWorkingDays: studentProfile?.totalWorkingDays,
+                presentDays: studentProfile?.presentDays,
+                holidayCalendar: studentProfile?.holidayCalendar,
+                customWorkingDays: studentProfile?.customWorkingDays,
               });
               return {
                 studentName: studentProfile?.name || 'SURESH KUMAR D',
@@ -3162,10 +3172,12 @@ export default function StudentBlackWhiteDashboard({ user: rawUser, onSwitchToAd
                 duration: studentProfile?.duration || '30 Days',
                 startDate: studentProfile?.startDate || '2026-09-14',
                 endDate: studentProfile?.endDate || attCalc.endDate || '2026-10-14',
-                totalDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
-                totalWorkingDays: attCalc.hasValidRange ? attCalc.totalWorkingDays : (studentProfile?.totalWorkingDays ?? 0),
-                presentDays: attCalc.hasValidRange ? attCalc.presentDays : (studentProfile?.presentDays ?? 0),
-                attendancePct: attCalc.hasValidRange ? attCalc.attendancePctLabel : `${studentProfile?.attendance ?? 100}%`,
+                totalDays: attCalc.totalWorkingDays,
+                totalWorkingDays: attCalc.totalWorkingDays,
+                presentDays: attCalc.presentDays,
+                attendancePct: attCalc.attendancePctLabel,
+                holidayCalendar: attCalc.calendarType,
+                customWorkingDays: attCalc.isCustom,
                 certId: studentProfile?.attendanceCertId || 'ATD-ATT-2026-0001',
                 issueDate: studentProfile?.issueDate || '2026-10-14'
               };

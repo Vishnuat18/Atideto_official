@@ -1,5 +1,5 @@
 import type { StudentCohortRecord } from './certificateStore';
-import { calculateWorkingDays } from './attendanceWorkingDays';
+import { resolveStudentWorkingDays } from './attendanceWorkingDays';
 
 export type BatchDocMode = 'certificate' | 'project-certificate' | 'offer-letter' | 'attendance';
 export type BatchFormat = 'pdf' | 'png';
@@ -58,20 +58,20 @@ export function deriveStudentDocFields(student: StudentCohortRecord): BatchStude
   const attendanceCertId = student.attendanceCertId?.trim() || `ATD-ATT-2026-${padded}`;
 
   const rawAttendance = student.attendance !== undefined ? Number(student.attendance) : 100;
-  const workCalc = calculateWorkingDays({
+  const workCalc = resolveStudentWorkingDays({
     startDate: student.startDate || '2026-09-14',
     endDate: student.endDate,
     duration: student.duration || '30 Days',
     collegeName: student.college,
     attendancePct: rawAttendance,
+    totalWorkingDays: student.totalWorkingDays,
+    presentDays: student.presentDays,
+    holidayCalendar: student.holidayCalendar,
+    customWorkingDays: student.customWorkingDays,
   });
-  const totalDays = workCalc.hasValidRange
-    ? workCalc.totalWorkingDays
-    : Number(student.totalWorkingDays || 0);
-  const presentDays = workCalc.hasValidRange
-    ? workCalc.presentDays
-    : Math.min(totalDays, Math.round(totalDays * (rawAttendance / 100)));
-  const attendancePct = workCalc.hasValidRange ? workCalc.attendancePctLabel : `${rawAttendance}%`;
+  const totalDays = workCalc.totalWorkingDays;
+  const presentDays = workCalc.presentDays;
+  const attendancePct = workCalc.attendancePctLabel;
 
   const salutation = resolveStudentSalutation(student);
 
@@ -189,12 +189,16 @@ export function getStudentAttendanceCanvasData(
   st: StudentCohortRecord,
   fields: BatchStudentDocFields = deriveStudentDocFields(st)
 ) {
-  const workCalc = calculateWorkingDays({
+  const workCalc = resolveStudentWorkingDays({
     startDate: st.startDate || '2026-09-14',
     endDate: st.endDate,
     duration: st.duration || '30 Days',
     collegeName: st.college,
     attendancePct: st.attendance !== undefined ? Number(st.attendance) : 100,
+    totalWorkingDays: st.totalWorkingDays,
+    presentDays: st.presentDays,
+    holidayCalendar: st.holidayCalendar,
+    customWorkingDays: st.customWorkingDays,
   });
   return {
     studentName: st.name,
@@ -209,6 +213,8 @@ export function getStudentAttendanceCanvasData(
     totalWorkingDays: fields.totalDays,
     presentDays: fields.presentDays,
     attendancePct: fields.attendancePct,
+    holidayCalendar: workCalc.calendarType,
+    customWorkingDays: workCalc.isCustom,
     certId: fields.attendanceCertId,
     issueDate: st.issueDate || st.endDate || workCalc.endDate || st.startDate || '2026-10-14'
   };

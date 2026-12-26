@@ -475,6 +475,11 @@ function mergeSqlAndCloudStudents(
         totalWorkingDays: existing.totalWorkingDays ?? cs.totalWorkingDays,
         presentDays: existing.presentDays ?? cs.presentDays,
         holidayCalendar: existing.holidayCalendar || cs.holidayCalendar,
+        customWorkingDays:
+          String(existing.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM' ||
+          Boolean(existing.customWorkingDays) ||
+          String(cs.holidayCalendar || '').toUpperCase().trim() === 'CUSTOM' ||
+          Boolean(cs.customWorkingDays),
         assignedFeePaise: existing.assignedFeePaise,
         paidAmountPaise: existing.paidAmountPaise,
         legacyOpeningPaidPaise: existing.legacyOpeningPaidPaise,
@@ -540,6 +545,9 @@ export async function getStudentsFromDb(): Promise<StudentCohortRecord[]> {
                 ? Number(r.present_days)
                 : cachedRec?.presentDays,
             holidayCalendar: r.holiday_calendar || cachedRec?.holidayCalendar,
+            customWorkingDays:
+              String(r.holiday_calendar || '').toUpperCase().trim() === 'CUSTOM' ||
+              Boolean(cachedRec?.customWorkingDays),
             score: Number(r.score) || 95,
             feePaid: r.fee_paid,
             feeTotal: r.fee_total,
